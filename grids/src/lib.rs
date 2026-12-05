@@ -5,6 +5,7 @@ use bevy::prelude::*;
 use game_core::prelude::GridPosition;
 
 pub mod base;
+pub mod chunks;
 pub mod visited;
 pub mod placement;
 pub mod slot_index;

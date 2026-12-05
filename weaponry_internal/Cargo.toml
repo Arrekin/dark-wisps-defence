@@ -16,6 +16,7 @@ alteration = { workspace = true }
 session = { workspace = true }
 game_core = { workspace = true }
 states = { workspace = true }
+targeting = { workspace = true }
 persistence = { workspace = true }
 logging = { workspace = true }
 

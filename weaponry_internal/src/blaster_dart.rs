@@ -2,7 +2,7 @@ use bevy::prelude::*;
 
 use alteration::modifiers::prelude::AttackDamage;
 use game_core::prelude::{AltitudeLevel, DamageMessage, GridArea, GridCoords, Property};
-use indexes::{prelude::ObstacleGrid, wisps::WispsGrid};
+use indexes::{prelude::ObstacleGrid, targets::{TargetGrid, TargetKinds}};
 use logging::prelude::*;
 use persistence::{prelude::*, rusqlite};
 use states::prelude::{GameState, MapLoadingStage};
@@ -109,7 +109,7 @@ fn resolve_blaster_dart_hits(
     mut damage_messages: MessageWriter<DamageMessage>,
     time: Res<Time>,
     obstacle_grid: Res<ObstacleGrid>,
-    wisps_grid: Res<WispsGrid>,
+    target_grid: Res<TargetGrid>,
     blaster_darts: Query<(Entity, &Transform, &ProjectileDirection, &AttackDamage), With<BlasterDart>>,
     wisps: Query<&Transform, With<Wisp>>,
 ) {
@@ -119,9 +119,8 @@ fn resolve_blaster_dart_hits(
         let start = end - direction.0 * travel;
         let swept = Rect::from_corners(start, end).inflate(BLASTER_DART_HIT_DISTANCE);
         let first_hit = obstacle_grid.tops_in(GridArea::covering(swept, AltitudeLevel::TopLevel))
-            .flat_map(|top| wisps_grid.wisps_at(top))
-            .filter_map(|&wisp| {
-                // A deferred spawn can enter the grid before its components are available to queries.
+            .flat_map(|top| target_grid.entities_at(top, TargetKinds::WISP))
+            .filter_map(|wisp| {
                 let wisp_transform = wisps.get(wisp).ok()?;
                 let offset = wisp_transform.translation.xy() - start;
                 let along = offset.dot(direction.0).clamp(0., travel);
@@ -131,7 +130,7 @@ fn resolve_blaster_dart_hits(
         if let Some((wisp, _)) = first_hit {
             damage_messages.write(DamageMessage { target: wisp, amount: damage.get() });
             commands.entity(entity).despawn();
-        } else if !wisps_grid.bounds.contains(GridCoords::from_world_position(end)) {
+        } else if !obstacle_grid.bounds.contains(GridCoords::from_world_position(end)) {
             commands.entity(entity).despawn();
         }
     }

@@ -1,0 +1,15 @@
+[package]
+name = "targeting_internal"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+bevy = { workspace = true }
+alteration = { workspace = true }
+game_core = { workspace = true }
+indexes = { workspace = true }
+states = { workspace = true }
+targeting = { workspace = true }
+
+[lints]
+workspace = true

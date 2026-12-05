@@ -1,7 +1,7 @@
 //! # Inferno Tower
 //!
 //! Fire evolution of the Emitter. Charges over its reload (`TowerShootingTimer`), holds at full
-//! charge, and spawns an `InfernoDome` covering its range once a target wisp is inside.
+//! charge, and spawns an `InfernoDome` covering its range once a wisp is inside.
 
 use bevy::prelude::*;
 
@@ -14,13 +14,14 @@ use buildings::prelude::*;
 use game_core::prelude::*;
 use grids::placement::{PlaceRequest, PlaceResult, PlacementObject, PlacementSession};
 use hud::prelude::{IndicatorDisplay, IndicatorType, Indicators};
+use indexes::{reach::Reach, targets::TargetKinds};
 use logging::prelude::*;
 use persistence::prelude::*;
 use resources::prelude::*;
 use shards::prelude::*;
 use states::prelude::*;
+use targeting::prelude::TargetQuery;
 use weaponry::prelude::*;
-use wisps::prelude::*;
 
 use crate::common::*;
 
@@ -31,7 +32,7 @@ impl Plugin for TowerInfernoPlugin {
     fn build(&self, app: &mut App) {
         let almanach_info = BuilderTowerInferno::almanach_info(app.world().resource::<AssetServer>());
         app
-            .add_systems(Update, shoot_targets.after(TowerAimingSystems).run_if(in_state(GameState::Running)))
+            .add_systems(Update, shoot_targets.after(TowerAimSystems).run_if(in_state(GameState::Running)))
             .add_observer(BuilderTowerInferno::on_builder_add_spawn_tower_inferno)
             .add_observer(on_tower_inferno_place_request_do_so)
             .add_systems(CollectSave, collect_tower_infernos)
@@ -195,16 +196,17 @@ fn load_tower_infernos(ctx: &mut LoadContext) -> LoadResult {
     })
 }
 
+/// Spawns a dome once the inferno is charged and a wisp is within its range.
 fn shoot_targets(
     mut commands: Commands,
-    mut tower_infernos: Query<(&Transform, &MaxAttackRange, &mut TowerShootingTimer, &TowerWispTarget), (With<TowerInferno>, With<IsOperational>)>,
-    wisps: Query<(), With<Wisp>>,
+    target_query: TargetQuery,
+    mut tower_infernos: Query<(&Transform, &Reach, AttackAreaRange, &mut TowerShootingTimer), (With<TowerInferno>, With<IsOperational>)>,
 ) {
-    for (transform, attack_range, mut timer, target) in tower_infernos.iter_mut() {
+    for (transform, reach, attack_range, mut timer) in tower_infernos.iter_mut() {
         if !timer.0.is_finished() { continue; }
-        if !target.wisp().is_some_and(|wisp| wisps.contains(wisp)) { continue; }
+        if !target_query.any_in_reach(reach, TargetKinds::WISP, &attack_range.area_range()) { continue; }
 
-        commands.spawn((InfernoDome::new(attack_range.in_world_units()), Transform::from_translation(transform.translation.with_z(0.))));
+        commands.spawn((InfernoDome::new(attack_range.max_range.in_world_units()), Transform::from_translation(transform.translation.with_z(0.))));
         timer.0.reset();
     }
 }

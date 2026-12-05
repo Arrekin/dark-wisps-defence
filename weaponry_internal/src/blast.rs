@@ -25,17 +25,17 @@ use strum::IntoEnumIterator;
 
 use game_core::prelude::{AltitudeLevel, Bounds, EdgeSide, GridArea, GridCoords, GridImprint, GridPosition};
 use grids::base::GridCell;
-use indexes::{obstacles::ObstacleCell, prelude::ObstacleGrid, wisps::WispsGrid};
+use indexes::{obstacles::ObstacleCell, prelude::ObstacleGrid, targets::{TargetGrid, TargetKinds}};
 
 /// Maximum supported blast radius in grid steps; sizes the fixed stack buffers.
 const MAX_REACH: u8 = 2;
 const AREA_CELLS: usize = GridImprint::square_of_reach(MAX_REACH as i32).cell_count() as usize;
 
-/// Resolves blast propagation and wisp hits against the obstacle and wisp grids.
+/// Resolves blast propagation and wisp hits against the obstacle and target grids.
 #[derive(SystemParam)]
 pub(crate) struct BlastHitManager<'w> {
     obstacle_grid: Res<'w, ObstacleGrid>,
-    wisps_grid: Res<'w, WispsGrid>,
+    target_grid: Res<'w, TargetGrid>,
 }
 impl BlastHitManager<'_> {
     /// Detonates a blast at the highest floor in `coords` and spreads up to `reach` steps (at most
@@ -43,7 +43,7 @@ impl BlastHitManager<'_> {
     pub(crate) fn go_off(&self, coords: GridCoords, reach: u8) -> Option<Blast<'_>> {
         let cell = self.obstacle_grid.get(coords)?;
         let level = AltitudeLevel::THREE_LAYERS.into_iter().rfind(|&level| has_blast_floor(cell, level)).unwrap_or(AltitudeLevel::Underground);
-        Some(Blast::search(&self.obstacle_grid, &self.wisps_grid, coords.at(level), reach))
+        Some(Blast::search(&self.obstacle_grid, &self.target_grid, coords.at(level), reach))
     }
 }
 
@@ -54,14 +54,14 @@ pub(crate) struct Blast<'a> {
     reach: u8,
     /// Per-cell states in [`Self::area`] iteration order.
     cells: [BlastCell; AREA_CELLS],
-    wisps_grid: &'a WispsGrid,
+    target_grid: &'a TargetGrid,
 }
 impl<'a> Blast<'a> {
     /// Breadth-first search from `position` in area-local coordinates, where `Bounds::index` maps
     /// each cell to its slot in `cells` and `BlastCell::OutOfReach` marks unvisited open cells.
-    fn search(obstacle_grid: &ObstacleGrid, wisps_grid: &'a WispsGrid, position: GridPosition, reach: u8) -> Self {
+    fn search(obstacle_grid: &ObstacleGrid, target_grid: &'a TargetGrid, position: GridPosition, reach: u8) -> Self {
         let level = position.level;
-        let mut blast = Self { position, reach, cells: [BlastCell::Blocked; AREA_CELLS], wisps_grid };
+        let mut blast = Self { position, reach, cells: [BlastCell::Blocked; AREA_CELLS], target_grid };
         let area = blast.area();
         let bounds = Bounds::from(area.imprint);
         let mut open = [false; AREA_CELLS];
@@ -76,7 +76,7 @@ impl<'a> Blast<'a> {
 
         let mut queue = [(GridCoords::default(), 0); AREA_CELLS];
         let (mut head, mut tail) = (0, 0);
-        let start = GridCoords::from((i32::from(reach), i32::from(reach)));
+        let start = GridCoords::new(i32::from(reach), i32::from(reach));
         if is_open(start) {
             let index = bounds.index(start);
             blast.cells[index] = BlastCell::reached(floor[index], 0);
@@ -117,7 +117,7 @@ impl<'a> Blast<'a> {
         self.cells().filter_map(move |(coords, cell)| match cell {
             BlastCell::Hit { step } => {
                 let position = coords.at(self.position.level);
-                Some(BlastHit { position, step, wisps: self.wisps_grid.wisps_at(position) })
+                Some(BlastHit { position, step, target_grid: self.target_grid })
             }
             BlastCell::Blocked | BlastCell::OutOfReach | BlastCell::Passed { .. } => None,
         })
@@ -129,7 +129,13 @@ pub(crate) struct BlastHit<'a> {
     pub(crate) position: GridPosition,
     /// Path distance in steps from the blast origin.
     pub(crate) step: u8,
-    pub(crate) wisps: &'a [Entity],
+    target_grid: &'a TargetGrid,
+}
+impl<'a> BlastHit<'a> {
+    /// Wisps in the hit cell at the blast's level.
+    pub(crate) fn wisps(&self) -> impl Iterator<Item = Entity> + 'a {
+        self.target_grid.entities_at(self.position, TargetKinds::WISP)
+    }
 }
 
 /// Outcome of blast propagation for a single cell in the blast area.

@@ -6,9 +6,10 @@
 //!
 //! ## Firing
 //!
-//! The beam locks on once the turret faces the target. While locked, the turret keeps tracking the
-//! target but no longer needs to face it. The beam switches off when `TowerWispTarget` stops naming
-//! the locked wisp (it died or became ineligible) or the tower loses `IsOperational`.
+//! The beam locks onto the wisp named by the tower's `TargetLock` once the turret faces it. While
+//! locked, the turret keeps tracking the target but no longer needs to face it. The beam switches off
+//! when the `TargetLock` stops naming the beam's wisp: it died, left reach, or the tower lost
+//! `IsOperational`, which clears the lock.
 
 use bevy::prelude::*;
 
@@ -26,6 +27,7 @@ use persistence::prelude::*;
 use resources::prelude::*;
 use shards::prelude::*;
 use states::prelude::*;
+use targeting::prelude::TargetLock;
 use weaponry::{
     laser_beam::{GeneratedLaserBeam, LaserBeamSystems},
     prelude::*,
@@ -41,11 +43,11 @@ impl Plugin for TowerLaserPlugin {
         app
             .add_systems(Update, (
                 aim_laser_beams,
-                update_laser_beam_firing.run_if(in_state(GameState::Running)),
-            ).after(TowerAimingSystems).before(LaserBeamSystems))
+                lock_laser_beams_on_targets.run_if(in_state(GameState::Running)),
+            ).after(TowerAimSystems).before(LaserBeamSystems))
             .add_observer(BuilderTowerLaser::on_builder_add_spawn_tower_laser)
             .add_observer(on_tower_laser_place_request_do_so)
-            .add_observer(on_remove_is_operational_switch_off_laser_beam)
+            .add_observer(on_insert_target_lock_switch_off_laser_beam)
             .add_systems(CollectSave, collect_tower_lasers)
             .register_loader(MapLoadingStage::SpawnMapElements, "tower_lasers", load_tower_lasers)
             .register_building(BuildingType::Tower(TowerType::Laser), almanach_info);
@@ -128,6 +130,7 @@ impl BuilderTowerLaser {
                 building_info.world_sprite(),
                 area,
                 TowerTopRotation { current_angle: builder.top_angle },
+                SmoothTurret,
                 NeedsPower,
                 related![Indicators[
                     IndicatorType::NoPower,
@@ -230,20 +233,16 @@ fn aim_laser_beams(
     }
 }
 
-/// Switches a beam off once the tower's target is no longer the locked wisp, and locks it onto the
-/// target once the turret faces it.
-fn update_laser_beam_firing(
+/// Locks an idle beam onto the tower's locked wisp once the turret faces it.
+fn lock_laser_beams_on_targets(
     mut beams: Query<&mut LaserBeam>,
-    towers: Query<(&Transform, &TowerTopRotation, &TowerWispTarget, &GeneratedLaserBeam), (With<TowerLaser>, With<IsOperational>)>,
+    towers: Query<(&Transform, &TowerTopRotation, &TargetLock, &GeneratedLaserBeam), (With<TowerLaser>, With<IsOperational>)>,
     wisps: Query<&Transform, With<Wisp>>,
 ) {
-    for (transform, top_rotation, target, generated_beam) in towers.iter() {
+    for (transform, top_rotation, lock, generated_beam) in towers.iter() {
         let Ok(mut beam) = beams.get_mut(generated_beam.beam()) else { continue; };
-        if beam.target().is_some_and(|locked| target.wisp() != Some(locked)) {
-            beam.switch_off();
-        }
         if beam.target().is_none()
-            && let Some(wisp) = target.wisp()
+            && let Some(wisp) = lock.entity()
             && let Ok(wisp_transform) = wisps.get(wisp)
             && top_rotation.is_facing(wisp_transform.translation.xy() - transform.translation.xy())
         {
@@ -252,12 +251,15 @@ fn update_laser_beam_firing(
     }
 }
 
-fn on_remove_is_operational_switch_off_laser_beam(
-    trigger: On<Remove<IsOperational>>,
+/// Switches the beam off once the tower's lock no longer names the wisp the beam is locked onto.
+fn on_insert_target_lock_switch_off_laser_beam(
+    trigger: On<Insert<TargetLock>>,
     mut beams: Query<&mut LaserBeam>,
-    towers: Query<&GeneratedLaserBeam, With<TowerLaser>>,
+    towers: Query<(&TargetLock, &GeneratedLaserBeam), With<TowerLaser>>,
 ) {
-    let Ok(generated_beam) = towers.get(trigger.entity) else { return; };
+    let Ok((lock, generated_beam)) = towers.get(trigger.entity) else { return; };
     let Ok(mut beam) = beams.get_mut(generated_beam.beam()) else { return; };
-    beam.switch_off();
+    if beam.target().is_some_and(|locked| lock.entity() != Some(locked)) {
+        beam.switch_off();
+    }
 }

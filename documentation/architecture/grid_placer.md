@@ -120,7 +120,7 @@ Combinators in `grids::placement` build feedback across an area:
 
 - **Walls, buildings, dark ore, and quantum fields** check `ReservedCoords` via `every_cell` and call `reserved_coords.reserve(area)` on placement.
 - **Excavations** check `ReservedCoords` via `every_cell` but mutate `ObstacleGrid` immediately instead of reserving.
-- **Wisps** validate against `ObstacleGrid` and `WispsGrid` directly.
+- **Wisps** validate against `ObstacleGrid` and `TargetGrid` directly.
 
 ### Domain `*PlacementRules` (`SystemParam`)
 
@@ -132,7 +132,7 @@ Each domain encapsulates validation and execution in a `*PlacementRules` `System
 | `ExcavationPlacementRules` | `map_objects_internal/src/excavations.rs` | Mutates `ObstacleGrid` directly and requests emissions recalculation; digging pits/ramps or filling excavations clears occupants, while flat excavations preserve the ground floor and structures above. |
 | `DarkOrePlacementRules` | `map_objects_internal/src/dark_ore.rs` | Places and removes dark ore on unreserved open ground. |
 | `QuantumFieldPlacementRules` | `map_objects_internal/src/quantum_field.rs` | Supports a variable square imprint resized via UI controls. |
-| `WispPlacementRules` | `wisps_internal/src/spawning.rs` | Validates against `ObstacleGrid` support and `WispsGrid` occupancy. |
+| `WispPlacementRules` | `wisps_internal/src/spawning.rs` | Validates against `ObstacleGrid` support and `TargetGrid` wisp occupancy. |
 | `BuildingPlacementRules` | `buildings_internal/src/common.rs` | Shared ground, power (`ValidUnpowered`), cost, and site-claiming logic for buildings; used directly by towers, exploration center, and forge. |
 | `MiningComplexPlacementRules` | `buildings_internal/src/mining_complex.rs` | Wraps `BuildingPlacementRules`; requires at least one dark ore cell (`CellHighlight::Positive`). |
 | `EnergyRelayPlacementRules` | `buildings_internal/src/energy_relay.rs` | Wraps `BuildingPlacementRules`; checks whether the relay's supply range reaches powered cells. |

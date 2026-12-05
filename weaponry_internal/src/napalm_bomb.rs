@@ -10,7 +10,7 @@
 use bevy::prelude::*;
 
 use game_core::prelude::{CELL_SIZE, DamageMessage, GridCoords, OptionalCommands};
-use indexes::{prelude::ObstacleGrid, wisps::WispsGrid};
+use indexes::{prelude::ObstacleGrid, targets::{TargetGrid, TargetKinds}};
 use logging::prelude::*;
 use persistence::prelude::*;
 use session::{GameClock, TimeBound};
@@ -127,7 +127,7 @@ fn on_lob_landed_ignite_napalm_bomb(
     mut damage_messages: MessageWriter<DamageMessage>,
     clock: Res<GameClock>,
     obstacle_grid: Res<ObstacleGrid>,
-    wisps_grid: Res<WispsGrid>,
+    target_grid: Res<TargetGrid>,
     napalm_bombs: Query<&LobArc, With<NapalmBomb>>,
 ) {
     let entity = trigger.0;
@@ -135,9 +135,9 @@ fn on_lob_landed_ignite_napalm_bomb(
 
     let landing_coords = GridCoords::from_world_position(arc.target);
     // TODO: Add a napalm impact visual.
-    if wisps_grid.bounds.contains(landing_coords) {
+    if obstacle_grid.bounds.contains(landing_coords) {
         let top = obstacle_grid.top_position(landing_coords);
-        for &wisp in wisps_grid.wisps_at(top) {
+        for wisp in target_grid.entities_at(top, TargetKinds::WISP) {
             damage_messages.write(DamageMessage { target: wisp, amount: NAPALM_BOMB_IMPACT_DAMAGE });
         }
         if !obstacle_grid[top].is_building() {

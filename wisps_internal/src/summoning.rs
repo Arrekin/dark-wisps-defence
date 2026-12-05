@@ -195,7 +195,7 @@ fn load_summonings(ctx: &mut LoadContext) -> LoadResult {
             let area = match area_kind.as_str() {
                 "Coords" => {
                     let coords = ctx.conn.prepare("SELECT x, y FROM summoning_area_coords WHERE summoning_id = ?1")?
-                        .query_map([old_id], |row| Ok(GridCoords { x: row.get(0)?, y: row.get(1)? }))?
+                        .query_map([old_id], |row| Ok(GridCoords::new(row.get(0)?, row.get(1)?)))?
                         .collect::<rusqlite::Result<Vec<_>>>()?;
                     SpawnArea::Coords { coords }
                 }
@@ -206,7 +206,7 @@ fn load_summonings(ctx: &mut LoadContext) -> LoadResult {
                         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
                     ).map_err(LoadError::table_read("summoning_area_rect"))?;
                     let level: AltitudeLevel = level.parse().map_err(|_| LoadError::unknown_value("altitude level", level))?;
-                    SpawnArea::Rect { area: GridArea::new(GridCoords { x, y }.at(level), GridImprint::Rectangle { width, height }) }
+                    SpawnArea::Rect { area: GridArea::new(GridCoords::new(x, y).at(level), GridImprint::Rectangle { width, height }) }
                 }
                 "Edge" => {
                     let side_name: String = ctx.conn.query_row(

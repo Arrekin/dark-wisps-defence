@@ -3,11 +3,12 @@
 use bevy::app::{App, Plugin};
 
 pub(crate) mod obstacles;
+pub(crate) mod reach;
 pub(crate) mod tower_ranges;
 pub(crate) mod energy_supply;
 pub(crate) mod floor_cover;
 pub(crate) mod floor_cover_canvas;
-pub(crate) mod wisps;
+pub(crate) mod targets;
 pub(crate) mod emissions;
 
 pub struct IndexesPlugin;
@@ -19,7 +20,8 @@ impl Plugin for IndexesPlugin {
             emissions::EmissionsPlugin,
             floor_cover::FloorCoverPlugin,
             floor_cover_canvas::FloorCoverCanvasPlugin,
-            wisps::WispsGridPlugin,
+            reach::ReachPlugin,
+            targets::TargetGridPlugin,
             tower_ranges::TowerRangesPlugin,
         ));
     }

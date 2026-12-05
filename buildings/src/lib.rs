@@ -3,16 +3,18 @@ use std::time::Duration;
 use bevy::prelude::*;
 
 use alteration::modifiers::prelude::{AttackDamage, AttackSpeed, MaxAttackRange, MaxIntegrityPoints, MinAttackRange, ModifierBank};
-use game_core::prelude::{AutoGridSnap, BuildingType, DrawLevel, MapBound, TargetLevels, TowerType, ZDepth};
-use grids::prelude::GridVersion;
+use game_core::prelude::{AutoGridSnap, BuildingType, DrawLevel, MapBound, TowerType, ZDepth};
+use indexes::reach::AreaReach;
+use targeting::{AutoTarget, Targetable, TargetingPaused};
 use weaponry::lob::LobPreview;
 
+/// A tower. Its targeting stays paused until it becomes operational.
 #[derive(Component, Default)]
-#[require(Building, MinAttackRange, MaxAttackRange)]
+#[require(Building, MinAttackRange, MaxAttackRange, TargetingPaused)]
 pub struct Tower;
 
 #[derive(Component, Clone, Debug, Default)]
-#[require(AutoGridSnap, ZDepth::Building, DrawLevel::OnGround, MaxIntegrityPoints, MapBound, ModifierBank)]
+#[require(AutoGridSnap, ZDepth::Building, DrawLevel::OnGround, MaxIntegrityPoints, MapBound, ModifierBank, Targetable::BUILDING)]
 pub struct Building;
 
 #[derive(Component)]
@@ -45,19 +47,19 @@ impl ExplorationCenter {
 }
 
 #[derive(Component)]
-#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Blaster), AttackSpeed, AttackDamage, TowerShootingTimer, TowerWispTarget)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Blaster), AttackSpeed, AttackDamage, TowerShootingTimer, AreaReach::TOP_LEVEL, AutoTarget::WISPS)]
 pub struct TowerBlaster;
 
 #[derive(Component)]
-#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Cannon), AttackSpeed, AttackDamage, TowerShootingTimer, TowerWispTarget, LobPreview)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Cannon), AttackSpeed, AttackDamage, TowerShootingTimer, LobPreview, AreaReach::TOP_LEVEL, AutoTarget::WISPS)]
 pub struct TowerCannon;
 
 #[derive(Component)]
-#[require(Tower, BuildingType = BuildingType::Tower(TowerType::RocketLauncher), AttackSpeed, AttackDamage, TowerShootingTimer, TowerWispTarget)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::RocketLauncher), AttackSpeed, AttackDamage, TowerShootingTimer, AreaReach::TOP_LEVEL, AutoTarget::WISPS)]
 pub struct TowerRocketLauncher;
 
 #[derive(Component)]
-#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Emitter), AttackSpeed, AttackDamage, TowerShootingTimer, TowerWispTarget, TargetLevels = TargetLevels::EveryLevel)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Emitter), AttackSpeed, AttackDamage, TowerShootingTimer, AreaReach::ALL_ENCOMPASSING)]
 pub struct TowerEmitter;
 
 #[derive(Component)]
@@ -69,23 +71,23 @@ pub struct TowerField;
 pub struct TowerCrucible;
 
 #[derive(Component)]
-#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Flamethrower), AttackDamage, TowerWispTarget)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Flamethrower), AttackDamage, AreaReach::TOP_LEVEL, AutoTarget::WISPS)]
 pub struct TowerFlamethrower;
 
 #[derive(Component)]
-#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Laser), AttackDamage, TowerWispTarget)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Laser), AttackDamage, AreaReach::TOP_LEVEL, AutoTarget::WISPS)]
 pub struct TowerLaser;
 
 #[derive(Component)]
-#[require(Tower, BuildingType = BuildingType::Tower(TowerType::BlazeMortar), AttackSpeed, AttackDamage, TowerShootingTimer, TowerWispTarget, LobPreview)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::BlazeMortar), AttackSpeed, AttackDamage, TowerShootingTimer, LobPreview, AreaReach::TOP_LEVEL, AutoTarget::WISPS)]
 pub struct TowerBlazeMortar;
 
 #[derive(Component)]
-#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Inferno), AttackSpeed, TowerShootingTimer, TowerWispTarget, TargetLevels = TargetLevels::EveryLevel)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Inferno), AttackSpeed, TowerShootingTimer, AreaReach::ALL_ENCOMPASSING)]
 pub struct TowerInferno;
 
 #[derive(Component)]
-#[require(Tower, BuildingType = BuildingType::Tower(TowerType::NapalmBattery), AttackSpeed, TowerShootingTimer, TowerWispTarget, LobPreview)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::NapalmBattery), AttackSpeed, TowerShootingTimer, LobPreview, AreaReach::TOP_LEVEL, AutoTarget::WISPS)]
 pub struct TowerNapalmBattery;
 
 #[derive(Component, Clone, Default)]
@@ -97,32 +99,6 @@ impl TowerShootingTimer {
         let mut timer = Timer::default();
         timer.set_elapsed(Duration::from_secs_f32(elapsed));
         Self(timer)
-    }
-}
-
-#[derive(Component, Default)]
-#[require(TargetLevels)]
-pub enum TowerWispTarget {
-    #[default]
-    SearchForNewTarget,
-    Wisp(Entity),
-    /// The search found nothing at this `WispsGrid` version.
-    NoValidTargets(GridVersion),
-    /// The tower wants no target for now. Targeting skips it until the tower sets `SearchForNewTarget`.
-    Suspended,
-}
-impl TowerWispTarget {
-    pub fn wisp(&self) -> Option<Entity> {
-        match self {
-            TowerWispTarget::Wisp(wisp) => Some(*wisp),
-            _ => None,
-        }
-    }
-
-    /// Returns `true` when no target is available (`NoValidTargets` or `Suspended`), excluding a
-    /// pending `SearchForNewTarget`.
-    pub fn has_no_targets(&self) -> bool {
-        matches!(self, TowerWispTarget::NoValidTargets(_) | TowerWispTarget::Suspended)
     }
 }
 
@@ -147,6 +123,5 @@ pub mod prelude {
         TowerNapalmBattery,
         TowerRocketLauncher,
         TowerShootingTimer,
-        TowerWispTarget,
     };
 }

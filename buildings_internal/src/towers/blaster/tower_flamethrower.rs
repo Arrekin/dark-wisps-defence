@@ -9,12 +9,12 @@
 //! Stream geometry follows `TowerTopRotation::current_angle` (not the target vector) from the turret
 //! nozzle (`NOZZLE_OFFSET * width`) out to `attack_range` cells beyond the tower imprint.
 //!
-//! ## Firing & Target Suspension
+//! ## Firing & Turret Hold
 //!
-//! Ignites when the turret faces the target within `IGNITE_ANGLE` and continues firing while within
-//! `CUTOFF_ANGLE`. If the target leaves `CUTOFF_ANGLE`, dies, or the tower loses `IsOperational`,
-//! the stream is cut off (`Venting`) and `TowerWispTarget` is set to `Suspended` so the turret does
-//! not rotate while in-flight fuel burns out. `FlameStreamBurntOut` restores `SearchForNewTarget`.
+//! Ignites when the turret faces the locked target within `IGNITE_ANGLE` and continues firing while
+//! within `CUTOFF_ANGLE`. If the target leaves `CUTOFF_ANGLE`, the lock clears, or the tower loses
+//! `IsOperational`, the stream is cut off (`Venting`). The turret holds (`TurretHold`) while the
+//! stream vents, so it does not rotate while in-flight fuel burns out; targeting keeps running.
 
 use bevy::prelude::*;
 
@@ -32,8 +32,9 @@ use persistence::prelude::*;
 use resources::prelude::*;
 use shards::prelude::*;
 use states::prelude::*;
+use targeting::prelude::TargetLock;
 use weaponry::{
-    flame_stream::{FlameStreamBurntOut, FlameStreamSystems, GeneratedFlameStream},
+    flame_stream::{FlameStreamSystems, GeneratedFlameStream},
     prelude::*,
 };
 use wisps::prelude::*;
@@ -45,15 +46,15 @@ impl Plugin for TowerFlamethrowerPlugin {
     fn build(&self, app: &mut App) {
         let almanach_info = BuilderTowerFlamethrower::almanach_info(app.world().resource::<AssetServer>());
         app
+            .add_systems(Update, sync_flamethrower_turret_holds.before(TowerAimSystems))
             .add_systems(Update, (
                 aim_flame_streams,
                 update_flame_stream_firing.run_if(in_state(GameState::Running)),
-            ).after(TowerAimingSystems).before(FlameStreamSystems))
+            ).after(TowerAimSystems).before(FlameStreamSystems))
             .add_observer(BuilderTowerFlamethrower::on_builder_add_spawn_tower_flamethrower)
             .add_observer(on_tower_flamethrower_place_request_do_so)
             .add_observer(on_add_is_operational_arm_flame_stream)
             .add_observer(on_remove_is_operational_disarm_flame_stream)
-            .add_observer(on_flame_stream_burnt_out_resume_targeting)
             .add_systems(CollectSave, collect_tower_flamethrowers)
             .register_loader(MapLoadingStage::SpawnMapElements, "tower_flamethrowers", load_tower_flamethrowers)
             .register_building(BuildingType::Tower(TowerType::Flamethrower), almanach_info);
@@ -141,6 +142,7 @@ impl BuilderTowerFlamethrower {
                 building_info.world_sprite(),
                 area,
                 TowerTopRotation { current_angle: builder.top_angle },
+                SmoothTurret,
                 NeedsPower,
                 related![Indicators[
                     IndicatorType::NoPower,
@@ -229,15 +231,6 @@ fn load_tower_flamethrowers(ctx: &mut LoadContext) -> LoadResult {
     })
 }
 
-/// Turret alignment with the current target.
-enum Aim {
-    /// Absolute angle delta (radians) between turret facing and target direction.
-    Target(f32),
-    NoTarget,
-    /// Target died or a search is queued; resolved on the next targeting pass.
-    Pending,
-}
-
 /// Syncs stream nozzle, direction, and length from tower transform and range. Runs while paused so
 /// placed or modified towers update immediately.
 fn aim_flame_streams(
@@ -257,31 +250,40 @@ fn aim_flame_streams(
 
 fn update_flame_stream_firing(
     mut streams: Query<&mut FlameStream>,
-    mut towers: Query<(&Transform, &TowerTopRotation, &GeneratedFlameStream, &mut TowerWispTarget), With<TowerFlamethrower>>,
+    towers: Query<(&Transform, &TowerTopRotation, &GeneratedFlameStream, &TargetLock), With<TowerFlamethrower>>,
     wisps: Query<&Transform, With<Wisp>>,
 ) {
-    for (transform, top_rotation, generated_stream, mut target) in towers.iter_mut() {
+    for (transform, top_rotation, generated_stream, lock) in towers.iter() {
         let Ok(mut stream) = streams.get_mut(generated_stream.stream()) else { continue; };
 
-        let aim = match *target {
-            TowerWispTarget::Wisp(target_wisp) => match wisps.get(target_wisp) {
-                Ok(wisp) => Aim::Target(top_rotation.angle_to(wisp.translation.xy() - transform.translation.xy()).abs()),
-                Err(_) => Aim::Pending,
-            },
-            TowerWispTarget::SearchForNewTarget => Aim::Pending,
-            TowerWispTarget::NoValidTargets(_) | TowerWispTarget::Suspended => Aim::NoTarget,
+        let Some(target_wisp) = lock.entity() else {
+            if stream.is_firing() { stream.cut_off(); }
+            continue;
         };
-        match aim {
-            Aim::Target(angle_off) if stream.is_armed() && angle_off <= IGNITE_ANGLE => stream.ignite(),
-            Aim::NoTarget if stream.is_firing() => {
-                stream.cut_off();
-                *target = TowerWispTarget::Suspended;
-            }
-            Aim::Target(angle_off) if stream.is_firing() && angle_off > CUTOFF_ANGLE => {
-                stream.cut_off();
-                *target = TowerWispTarget::Suspended;
-            }
-            _ => {}
+        let Ok(wisp_transform) = wisps.get(target_wisp) else { continue; };
+        let angle_off = top_rotation.angle_to(wisp_transform.translation.xy() - transform.translation.xy()).abs();
+        if stream.is_armed() && angle_off <= IGNITE_ANGLE {
+            stream.ignite();
+        } else if stream.is_firing() && angle_off > CUTOFF_ANGLE {
+            stream.cut_off();
+        }
+    }
+}
+
+/// Holds the turret while its stream vents, so it does not rotate while in-flight fuel burns out.
+fn sync_flamethrower_turret_holds(
+    mut commands: Commands,
+    streams: Query<&FlameStream>,
+    towers: Query<(Entity, &GeneratedFlameStream, Has<TurretHold>), With<TowerFlamethrower>>,
+) {
+    for (tower, generated_stream, is_held) in towers.iter() {
+        let Ok(stream) = streams.get(generated_stream.stream()) else { continue; };
+        let should_hold = stream.is_venting();
+        if should_hold == is_held { continue; }
+        if should_hold {
+            commands.entity(tower).insert(TurretHold);
+        } else {
+            commands.entity(tower).remove::<TurretHold>();
         }
     }
 }
@@ -296,24 +298,13 @@ fn on_add_is_operational_arm_flame_stream(
     stream.arm();
 }
 
-/// Disarms the stream when no longer operational; suspends targeting if fuel is still in flight.
+/// Disarms the stream when no longer operational.
 fn on_remove_is_operational_disarm_flame_stream(
     trigger: On<Remove<IsOperational>>,
     mut streams: Query<&mut FlameStream>,
-    mut towers: Query<(&GeneratedFlameStream, &mut TowerWispTarget), With<TowerFlamethrower>>,
+    towers: Query<&GeneratedFlameStream, With<TowerFlamethrower>>,
 ) {
-    let Ok((generated_stream, mut target)) = towers.get_mut(trigger.entity) else { return; };
+    let Ok(generated_stream) = towers.get(trigger.entity) else { return; };
     let Ok(mut stream) = streams.get_mut(generated_stream.stream()) else { return; };
-    if stream.is_firing() {
-        *target = TowerWispTarget::Suspended;
-    }
     stream.disarm();
-}
-
-fn on_flame_stream_burnt_out_resume_targeting(
-    trigger: On<FlameStreamBurntOut>,
-    mut towers: Query<&mut TowerWispTarget, With<TowerFlamethrower>>,
-) {
-    let Ok(mut target) = towers.get_mut(trigger.generator) else { return; };
-    *target = TowerWispTarget::SearchForNewTarget;
 }

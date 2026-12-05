@@ -11,6 +11,7 @@ fields = { workspace = true }
 game_core = { workspace = true }
 grids = { workspace = true }
 alteration = { workspace = true }
+targeting = { workspace = true }
 
 [lints]
 workspace = true

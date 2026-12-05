@@ -97,10 +97,10 @@ pub struct AttackRangeType(pub RangeType);
 /// Queries the grid area, distance metric, and limits needed to construct an [`AreaRange`].
 #[derive(QueryData)]
 pub struct AttackAreaRange {
-    area: &'static GridArea,
-    range_type: &'static AttackRangeType,
-    min_range: &'static MinAttackRange,
-    max_range: &'static MaxAttackRange,
+    pub area: &'static GridArea,
+    pub range_type: &'static AttackRangeType,
+    pub min_range: &'static MinAttackRange,
+    pub max_range: &'static MaxAttackRange,
 }
 impl AttackAreaRangeItem<'_, '_> {
     pub fn area_range(&self) -> AreaRange {

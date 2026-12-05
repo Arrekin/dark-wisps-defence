@@ -2,7 +2,7 @@
 
 //! # Indexes
 //!
-//! Spatial indexes for structures, wisps, floor cover, field and tower coverage, emissions, and
+//! Spatial indexes for structures, targets, floor cover, field and tower coverage, emissions, and
 //! energy supply. These indexes store domain types and support queries against the map.
 //! Reusable grid storage and shared placement types live in `grids`.
 
@@ -11,9 +11,10 @@ pub mod energy_supply;
 pub mod fields;
 pub mod floor_cover;
 pub mod obstacles;
+pub mod reach;
 pub mod search;
+pub mod targets;
 pub mod tower_ranges;
-pub mod wisps;
 
 pub mod prelude {
     pub use super::obstacles::{ObstacleCell, ObstacleGrid};

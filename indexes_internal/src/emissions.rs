@@ -108,13 +108,13 @@ fn apply_emitter_changes(
     }
 }
 
-/// Uploads the energy layer when its version changes or a map load replaces the grid.
+/// Uploads the energy layer on the first run and whenever its version differs from the last upload.
 fn upload_gpu_emissions_energy(
     mut shared_gpu: SharedGpuWriter,
     emissions_grid: Res<EmissionsGrid>,
     mut uploaded_version: Local<Option<GridVersion>>,
 ) {
-    if !emissions_grid.is_added() && *uploaded_version == Some(emissions_grid.version.energy) { return; }
+    if *uploaded_version == Some(emissions_grid.version.energy) { return; }
     *uploaded_version = Some(emissions_grid.version.energy);
 
     shared_gpu.write(SharedGpuBinding::EmissionsEnergy, emissions_grid.grid.iter().map(|cell| cell.at(AltitudeLevel::OnGround).energy));

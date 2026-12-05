@@ -24,8 +24,7 @@ pub fn flood_emissions<'a>(
         position_visited.resize_and_clear(obstacles_grid.bounds);
         position_distance_queue.clear();
         let max_range = emissions_details.into_iter().map(|details| details.range).max().unwrap();
-        area.iter().for_each(|coords| {
-            let position = coords.at(area.origin.level);
+        area.positions().for_each(|position| {
             position_distance_queue.push_back((0, position));
             position_visited.set_visited(position);
             for details in emissions_details {

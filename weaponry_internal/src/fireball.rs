@@ -307,7 +307,7 @@ fn on_lob_landed_detonate_fireball(
     commands.spawn((FireballImpact::new(ImpactLayer::Scorch, scorch_time, seed, reach_masks), scorch_time, transform, ZDepth::FireballScorch, DrawLevel::from(blast.position.level)));
     for hit in blast.hits() {
         let damage = if hit.step <= MAIN_BLAST_REACH { attack_damage.get() } else { attack_damage.get() * RING_DAMAGE_SHARE };
-        for &wisp in hit.wisps {
+        for wisp in hit.wisps() {
             damage_messages.write(DamageMessage { target: wisp, amount: damage });
         }
     }

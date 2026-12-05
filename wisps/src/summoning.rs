@@ -83,10 +83,10 @@ impl SpawnArea {
             SpawnArea::Edge { side } => {
                 let Bounds { width, height } = bounds;
                 match side {
-                    EdgeSide::Top => GridCoords { x: rng.generate_range(0..width), y: height - 1 },
-                    EdgeSide::Bottom => GridCoords { x: rng.generate_range(0..width), y: 0 },
-                    EdgeSide::Left => GridCoords { x: 0, y: rng.generate_range(0..height) },
-                    EdgeSide::Right => GridCoords { x: width - 1, y: rng.generate_range(0..height) },
+                    EdgeSide::Top => GridCoords::new(rng.generate_range(0..width), height - 1),
+                    EdgeSide::Bottom => GridCoords::new(rng.generate_range(0..width), 0),
+                    EdgeSide::Left => GridCoords::new(0, rng.generate_range(0..height)),
+                    EdgeSide::Right => GridCoords::new(width - 1, rng.generate_range(0..height)),
                 }
             }
             SpawnArea::EdgesAll => {
@@ -99,13 +99,13 @@ impl SpawnArea {
                 let edge_index = rng.generate_range(0..edge_count);
 
                 if edge_index < width {
-                    GridCoords { x: edge_index, y: 0 }
+                    GridCoords::new(edge_index, 0)
                 } else if edge_index < width + height - 2 {
-                    GridCoords { x: width - 1, y: edge_index - width + 1 }
+                    GridCoords::new(width - 1, edge_index - width + 1)
                 } else if edge_index < 2 * width + height - 2 {
-                    GridCoords { x: width - 1 - (edge_index - width - height + 2), y: height - 1 }
+                    GridCoords::new(width - 1 - (edge_index - width - height + 2), height - 1)
                 } else {
-                    GridCoords { x: 0, y: height - 2 - (edge_index - 2 * width - height + 2) }
+                    GridCoords::new(0, height - 2 - (edge_index - 2 * width - height + 2))
                 }
             }
         }

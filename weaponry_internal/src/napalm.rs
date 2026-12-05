@@ -11,7 +11,7 @@
 use bevy::prelude::*;
 
 use game_core::prelude::{DamageMessage, GridArea, GridPosition, SSS};
-use indexes::{floor_cover::{FloorCover, FloorCoverKind}, prelude::ObstacleGrid, wisps::WispsGrid};
+use indexes::{floor_cover::{FloorCover, FloorCoverKind}, prelude::ObstacleGrid, targets::{TargetGrid, TargetKinds}};
 use logging::prelude::*;
 use persistence::prelude::*;
 use session::{GameClock, TimeBound};
@@ -102,12 +102,12 @@ fn on_builder_add_spawn_napalm(
 fn burn_wisps_on_napalm(
     mut damage_messages: MessageWriter<DamageMessage>,
     time: Res<Time>,
-    wisps_grid: Res<WispsGrid>,
+    target_grid: Res<TargetGrid>,
     napalms: Query<&GridArea, With<Napalm>>,
 ) {
     let damage = NAPALM_DAMAGE_PER_SECOND * time.delta_secs();
     for area in napalms.iter() {
-        for &wisp in wisps_grid.wisps_at(area.origin) {
+        for wisp in target_grid.entities_at(area.origin, TargetKinds::WISP) {
             damage_messages.write(DamageMessage { target: wisp, amount: damage });
         }
     }

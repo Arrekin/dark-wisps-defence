@@ -7,6 +7,7 @@ use alteration::{
 use fields::prelude::FieldAffectable;
 use game_core::{motion::Locomotion, prelude::{GridArea, GridImprint, MapBound}};
 use grids::prelude::{GridPath, GridVersion};
+use targeting::Targetable;
 
 pub mod summoning;
 
@@ -23,7 +24,7 @@ pub struct WispElectricType;
 #[require(
     WispState, WispChargeAttack, GridPath, ModifierBank, MapBound,
     MovementSpeed, MinAttackRange, MaxAttackRange, MaxIntegrityPoints, IncomingDamageMultiplier,
-    FieldAffectable, EffectVisualState, Locomotion, GridArea
+    FieldAffectable, EffectVisualState, Locomotion, GridArea, Targetable::WISP
 )]
 pub struct Wisp;
 

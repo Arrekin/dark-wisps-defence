@@ -114,7 +114,7 @@ fn on_lob_landed_detonate_cannonball(
     let Some(blast) = blast_hit_manager.go_off(GridCoords::from_world_position(arc.target), BLAST_REACH) else { return; };
     for hit in blast.hits() {
         commands.spawn(BuilderExplosion(hit.position));
-        for &wisp in hit.wisps {
+        for wisp in hit.wisps() {
             damage_messages.write(DamageMessage { target: wisp, amount: attack_damage.get() });
         }
     }

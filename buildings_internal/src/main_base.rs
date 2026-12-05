@@ -18,6 +18,7 @@ use indexes::{
     emissions::{EmissionsType, EmitterEnergy, FloodEmissionsDetails, FloodEmissionsEvaluator, FloodEmissionsMode},
     energy_supply::{EnergySupplyPreviewOperation, EnergySupplyPreviewOperations, GeneratorEnergy, SupplierEnergy},
     prelude::{ObstacleCell, ObstacleGrid},
+    targets::TargetGrid,
 };
 use logging::prelude::*;
 use overlays::energy_supply::{EnergySupplyOverlayConfig, EnergySupplyOverlaySecondaryMode};
@@ -46,10 +47,7 @@ impl Plugin for MainBasePlugin {
 
 /// Spawn one `BuilderMainBase` at map center on a new map.
 fn seed_main_base(mut commands: Commands, almanach: Res<Almanach>, map_info: Res<MapInfo>) {
-    let center = GridCoords {
-        x: map_info.grid_bounds.width / 2,
-        y: map_info.grid_bounds.height / 2,
-    };
+    let center = GridCoords::new(map_info.grid_bounds.width / 2, map_info.grid_bounds.height / 2);
     let imprint = almanach.get_building_info(BuildingType::MainBase).grid_imprint;
     commands.spawn(BuilderMainBase::new(GridArea::centered_on(center.at(AltitudeLevel::OnGround), imprint).origin));
 }
@@ -140,6 +138,7 @@ impl BuilderMainBase {
 pub(crate) struct MainBasePlacementRules<'w, 's> {
     commands: Commands<'w, 's>,
     obstacle_grid: ResMut<'w, ObstacleGrid>,
+    target_grid: ResMut<'w, TargetGrid>,
     reserved_coords: ResMut<'w, ReservedCoords>,
     main_base: Single<'w, 's, (Entity, &'static GridArea, &'static EnergySupplyRange), With<MainBase>>,
 }
@@ -170,6 +169,7 @@ impl MainBasePlacementRules<'_, '_> {
         if self.feedback(new_area).validity == PlacementValidity::Invalid { return Err(PlaceResult::Invalid); }
         #[info_player("Main Base moved to {}", new_area.origin)]
         self.obstacle_grid.relocate(area, new_area);
+        self.target_grid.relocate_area(area, new_area, main_base);
         self.reserved_coords.reserve(new_area);
         self.commands.entity(main_base).insert(new_area);
         Ok(())

@@ -13,6 +13,7 @@ session_internal = { workspace = true }
 indexes_internal = { workspace = true }
 viewport = { workspace = true }
 alteration_internal = { workspace = true }
+targeting_internal = { workspace = true }
 resources_internal = { workspace = true }
 shards_internal = { workspace = true }
 overlays_internal = { workspace = true }
@@ -72,6 +73,8 @@ members = [
   "viewport",
   "alteration",
   "alteration_internal",
+  "targeting",
+  "targeting_internal",
   "resources",
   "resources_internal",
   "shards",
@@ -151,6 +154,8 @@ session_internal = { path = "session_internal" }
 viewport = { path = "viewport" }
 alteration = { path = "alteration" }
 alteration_internal = { path = "alteration_internal" }
+targeting = { path = "targeting" }
+targeting_internal = { path = "targeting_internal" }
 resources = { path = "resources" }
 resources_internal = { path = "resources_internal" }
 shards = { path = "shards" }

@@ -8,7 +8,7 @@ use indexes::{
     prelude::*,
     obstacles::GridStructure,
     search::pathfinding::path_find_energy_beckon,
-    wisps::WispsGrid,
+    targets::TargetGrid,
 };
 use resources::prelude::*;
 use visuals::{clock::ClockInstant, prelude::*};
@@ -93,7 +93,7 @@ pub(crate) fn drive_wisp_altitude_index<V: WispVisual>(mut wisps: Query<(&GridAr
 pub(crate) fn move_wisps(
     mut commands: Commands,
     time: Res<Time>,
-    mut wisps_grid: ResMut<WispsGrid>,
+    mut target_grid: ResMut<TargetGrid>,
     mut wisps: Query<(Entity, &WispState, &IntegrityPoints, &MovementSpeed, &mut Transform, &mut GridPath, &mut GridArea), With<Wisp>>,
 ) {
     for (entity, wisp_state, integrity_points, speed, mut transform, mut grid_path, mut area) in wisps.iter_mut() {
@@ -115,7 +115,7 @@ pub(crate) fn move_wisps(
             if new_position.level != area.origin.level {
                 commands.entity(entity).insert(DrawLevel::from(new_position.level));
             }
-            wisps_grid.wisp_move(area.origin, new_position, entity);
+            target_grid.relocate(area.origin, new_position, entity);
             area.origin = new_position;
         }
     }
@@ -148,12 +148,10 @@ pub(crate) fn target_wisps(
 pub(crate) fn remove_dead_wisps(
     mut commands: Commands,
     mut stock: ResMut<Stock>,
-    mut wisps_grid: ResMut<WispsGrid>,
-    wisps: Query<(Entity, &IntegrityPoints, &GridArea, &DeathLoot), With<Wisp>>,
+    wisps: Query<(Entity, &IntegrityPoints, &DeathLoot), With<Wisp>>,
 ) {
-    for (wisp_entity, integrity_points, area, death_loot) in wisps.iter() {
+    for (wisp_entity, integrity_points, death_loot) in wisps.iter() {
         if integrity_points.is_dead() {
-            wisps_grid.wisp_remove(area.origin, wisp_entity);
             commands.entity(wisp_entity).despawn();
             commands.trigger(WispDied(wisp_entity));
             for entry in death_loot.0.iter() {
@@ -228,7 +226,6 @@ pub(crate) fn collide_wisps(
     mut commands: Commands,
     mut damage_messages: MessageWriter<DamageMessage>,
     obstacle_grid: Res<ObstacleGrid>,
-    mut wisps_grid: ResMut<WispsGrid>,
     wisps: Query<(Entity, &WispState, &GridPath, &IntegrityPoints, &Transform, &GridArea), With<Wisp>>,
 ) {
     for (wisp_entity, wisp_state, grid_path, integrity_points, transform, area) in wisps.iter() {
@@ -242,7 +239,6 @@ pub(crate) fn collide_wisps(
             target: building_entity,
             amount: 1.,
         });
-        wisps_grid.wisp_remove(area.origin, wisp_entity);
         commands.entity(wisp_entity).despawn();
         commands.spawn(BuilderWispAttackEffect { world_position: transform.translation.xy(), level: area.origin.level });
     }

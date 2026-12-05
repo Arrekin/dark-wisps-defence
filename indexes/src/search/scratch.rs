@@ -24,8 +24,6 @@ pub struct SearchScratch {
     pub position_visited: VisitedGrid<GridStack<u8>>,
     /// Best-first queue ordered by floating-point cost.
     pub cost_queue: BinaryHeap<State<f32, GridPosition>>,
-    /// Best-first queue ordered by step count.
-    pub step_queue: BinaryHeap<State<usize, GridCoords>>,
     /// FIFO queue of cells and distances for range-limited floods.
     pub coords_distance_queue: VecDeque<(usize, GridCoords)>,
     /// FIFO queue of positions and distances for range-limited floods.

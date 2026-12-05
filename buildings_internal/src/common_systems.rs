@@ -7,11 +7,11 @@ use alteration::modifiers::prelude::*;
 use buildings::prelude::*;
 use game_core::prelude::*;
 use grids::placement::PlacementFeedbackSystems;
-use indexes::{prelude::*, search::targetfinding::target_find_closest_wisp, wisps::WispsGrid};
+use indexes::prelude::*;
 use logging::prelude::*;
 use states::prelude::*;
+use targeting::{TargetLock, Targetable, TargetingPaused, TargetingSystems};
 use visuals::prelude::*;
-use wisps::prelude::*;
 
 use crate::common::*;
 
@@ -23,10 +23,11 @@ impl Plugin for CommonSystemsPlugin {
                 tick_shooting_timers,
                 destroy_dead_buildings,
             ).run_if(in_state(GameState::Running)))
+            .configure_sets(Update, TowerAimSystems.after(TargetingSystems))
             .add_systems(Update, (
-                (find_tower_targets, rotate_towers_to_targets).chain().run_if(in_state(GameState::Running)),
+                drive_smooth_turrets.run_if(in_state(GameState::Running)),
                 rotate_tower_top,
-            ).chain().in_set(TowerAimingSystems))
+            ).chain().in_set(TowerAimSystems))
             .add_systems(Update, BuildingPlacementRules::update_feedback.in_set(PlacementFeedbackSystems))
             .add_observer(on_begin_placing_set_up_building_placement_session)
             .add_observer(on_grid_placer_changed_highlight_area_suppliers)
@@ -40,6 +41,8 @@ impl Plugin for CommonSystemsPlugin {
             .add_observer(on_remove_is_operational_update_obstacle_grid)
             .add_observer(on_insert_attack_speed_sync_shooting_timer)
             .add_observer(on_remove_is_operational_reset_shooting_timer)
+            .add_observer(on_add_is_operational_resume_targeting)
+            .add_observer(on_remove_is_operational_pause_targeting)
             .add_observer(on_object_face_request_draw_building);
     }
 }
@@ -60,44 +63,6 @@ fn on_remove_is_operational_reset_shooting_timer(
 ) {
     let Ok(mut timer) = timers.get_mut(trigger.entity) else { return; };
     timer.0.reset();
-}
-
-fn find_tower_targets(
-    obstacle_grid: Res<ObstacleGrid>,
-    wisps_grid: Res<WispsGrid>,
-    mut towers: Query<(AttackAreaRange, &TargetLevels, &mut TowerWispTarget), (With<Tower>, With<IsOperational>)>,
-    wisps: Query<(&Transform, &GridArea), With<Wisp>>,
-) {
-    for (attack_range, &levels, mut target) in towers.iter_mut() {
-        let range = attack_range.area_range();
-        let is_eligible = |wisp: Entity| wisps.get(wisp).is_ok_and(|(wisp_transform, wisp_area)| {
-            range.contains(wisp_transform.translation.xy())
-                && (levels == TargetLevels::EveryLevel || obstacle_grid.is_top(wisp_area.origin))
-        });
-        match *target {
-            TowerWispTarget::Wisp(wisp) if is_eligible(wisp) => continue,
-            TowerWispTarget::NoValidTargets(grid_version) if grid_version == wisps_grid.version => continue,
-            TowerWispTarget::Suspended => continue,
-            TowerWispTarget::Wisp(_) | TowerWispTarget::NoValidTargets(_) | TowerWispTarget::SearchForNewTarget => {}
-        }
-        let mut wisp_on_edge = false;
-        let found = match range.range_type {
-            RangeType::Cells => target_find_closest_wisp(&obstacle_grid, &wisps_grid, &range, levels, true).map(|(_, target_wisp)| target_wisp),
-            // Circular attacks use any wisp in range as the firing trigger.
-            RangeType::Circle => range.bounding_box().iter_in_bounds(wisps_grid.bounds).find_map(|coords| {
-                let mut cell_wisps = wisps_grid.targetable_wisps(&obstacle_grid, levels, coords).peekable();
-                cell_wisps.peek()?;
-                wisp_on_edge = wisp_on_edge || range.crosses_edge(coords, 0.);
-                cell_wisps.find(|&wisp| is_eligible(wisp))
-            }),
-        };
-        *target = match found {
-            Some(target_wisp) => TowerWispTarget::Wisp(target_wisp),
-            // Wisps in cells crossed by the circle's boundary can enter range without changing the grid version.
-            None if wisp_on_edge => TowerWispTarget::SearchForNewTarget,
-            None => TowerWispTarget::NoValidTargets(wisps_grid.version),
-        };
-    }
 }
 
 fn tick_shooting_timers(
@@ -123,19 +88,20 @@ fn rotate_tower_top(
     mut tower_tops: Query<&mut Transform, With<TowerTopOf>>,
 ) {
     for (tower_top_rotation, tower_top) in towers.iter() {
-        let Ok(mut tower_top_transform) = tower_tops.get_mut(tower_top.top()) else { continue };
+        let Ok(mut tower_top_transform) = tower_tops.get_mut(tower_top.top()) else { continue; };
         tower_top_transform.rotation = Quat::from_rotation_z(tower_top_rotation.current_angle);
     }
 }
 
-fn rotate_towers_to_targets(
+/// Turns each [`SmoothTurret`] not in [`TurretHold`] toward its locked entity.
+fn drive_smooth_turrets(
     time: Res<Time>,
-    mut towers: Query<(&mut TowerTopRotation, &TurnSpeed, &TowerWispTarget, &Transform), With<IsOperational>>,
-    wisps: Query<&Transform, With<Wisp>>,
+    mut towers: Query<(&mut TowerTopRotation, &TurnSpeed, &TargetLock, &Transform), (With<SmoothTurret>, Without<TurretHold>)>,
+    targets: Query<&Transform, With<Targetable>>,
 ) {
-    for (mut rotation, turn_speed, target, tower_transform) in towers.iter_mut() {
-        let Some(Ok(wisp_transform)) = target.wisp().map(|wisp| wisps.get(wisp)) else { continue; };
-        let angle_delta = rotation.angle_to(wisp_transform.translation.xy() - tower_transform.translation.xy());
+    for (mut rotation, turn_speed, lock, tower_transform) in towers.iter_mut() {
+        let Some(target_transform) = lock.entity().and_then(|target| targets.get(target).ok()) else { continue; };
+        let angle_delta = rotation.angle_to(target_transform.translation.xy() - tower_transform.translation.xy());
 
         let rotation_delta = turn_speed.get() * time.delta_secs();
         let turn = angle_delta.clamp(-rotation_delta, rotation_delta);
@@ -143,6 +109,29 @@ fn rotate_towers_to_targets(
         if turn == 0. { continue; }
         rotation.current_angle += turn;
     }
+}
+
+/// A tower that becomes operational resumes targeting.
+fn on_add_is_operational_resume_targeting(
+    trigger: On<Add<IsOperational>>,
+    mut commands: Commands,
+    towers: Query<(), With<Tower>>,
+) {
+    if !towers.contains(trigger.entity) { return; }
+    commands.entity(trigger.entity).remove::<TargetingPaused>();
+}
+
+/// A tower that stops being operational pauses targeting and drops its lock.
+fn on_remove_is_operational_pause_targeting(
+    trigger: On<Remove<IsOperational>>,
+    mut commands: Commands,
+    towers: Query<Has<TargetLock>, With<Tower>>,
+) {
+    if trigger.trigger().new_archetype.is_none() { return; }
+    let Ok(has_lock) = towers.get(trigger.entity) else { return; };
+    let mut tower_commands = commands.entity(trigger.entity);
+    tower_commands.insert(TargetingPaused);
+    if has_lock { tower_commands.insert_if_neq(TargetLock::None); }
 }
 
 #[log_tags(Tag::Build)]
@@ -196,6 +185,5 @@ fn on_building_destroy_request_do_so(
 
     #[info_player("'{}' destroyed at {}", almanach.get_building_info(*building_type).name, area.origin)]
     commands.entity(building_to_destroy).despawn();
-    let level = area.origin.level;
-    commands.spawn_batch(area.iter().map(move |coords| BuilderExplosion(coords.at(level))));
+    commands.spawn_batch(area.positions().map(BuilderExplosion));
 }

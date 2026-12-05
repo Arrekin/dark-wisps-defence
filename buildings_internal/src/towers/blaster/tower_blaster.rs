@@ -14,6 +14,7 @@ use persistence::prelude::*;
 use resources::prelude::*;
 use shards::prelude::*;
 use states::prelude::*;
+use targeting::prelude::TargetLock;
 use weaponry::prelude::*;
 use wisps::prelude::*;
 
@@ -26,7 +27,7 @@ impl Plugin for TowerBlasterPlugin {
         app
             .add_observer(BuilderTowerBlaster::on_builder_add_spawn_tower_blaster)
             .add_observer(on_tower_blaster_place_request_do_so)
-            .add_systems(Update, shoot_targets.after(TowerAimingSystems).run_if(in_state(GameState::Running)))
+            .add_systems(Update, shoot_targets.after(TowerAimSystems).run_if(in_state(GameState::Running)))
             .add_systems(CollectSave, collect_tower_blasters)
             .register_loader(MapLoadingStage::SpawnMapElements, "tower_blasters", load_tower_blasters)
             .register_building(BuildingType::Tower(TowerType::Blaster), almanach_info);
@@ -118,6 +119,7 @@ impl BuilderTowerBlaster {
                 building_info.world_sprite(),
                 area,
                 TowerTopRotation { current_angle: builder.top_angle },
+                SmoothTurret,
                 NeedsPower,
                 related![Indicators[
                     IndicatorType::NoPower,
@@ -211,12 +213,12 @@ fn load_tower_blasters(ctx: &mut LoadContext) -> LoadResult {
 
 fn shoot_targets(
     mut commands: Commands,
-    mut tower_blasters: Query<(&GridArea, &Transform, &mut TowerShootingTimer, &TowerWispTarget, &TowerTopRotation, &AttackDamage), (With<TowerBlaster>, With<IsOperational>)>,
+    mut tower_blasters: Query<(&GridArea, &Transform, &mut TowerShootingTimer, &TargetLock, &TowerTopRotation, &AttackDamage), (With<TowerBlaster>, With<IsOperational>)>,
     wisps: Query<(&Transform, &Locomotion), With<Wisp>>,
 ) {
-    for (area, transform, mut timer, target, top_rotation, attack_damage) in tower_blasters.iter_mut() {
+    for (area, transform, mut timer, lock, top_rotation, attack_damage) in tower_blasters.iter_mut() {
         if !timer.0.is_finished() { continue; }
-        let Some(Ok((wisp_transform, wisp_locomotion))) = target.wisp().map(|wisp| wisps.get(wisp)) else { continue; };
+        let Some((wisp_transform, wisp_locomotion)) = lock.entity().and_then(|wisp| wisps.get(wisp).ok()) else { continue; };
         let wisp_position = wisp_transform.translation.xy();
 
         if !top_rotation.is_facing(wisp_position - transform.translation.xy()) { continue; }

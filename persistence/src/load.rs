@@ -253,7 +253,7 @@ impl LoadContext<'_> {
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )?;
         let level = level.parse().map_err(|_| LoadError::unknown_value("altitude level", level))?;
-        Ok(GridCoords { x, y }.at(level))
+        Ok(GridCoords::new(x, y).at(level))
     }
 
     pub fn grid_imprint(&self, old_id: u32) -> LoadResult<GridImprint> {

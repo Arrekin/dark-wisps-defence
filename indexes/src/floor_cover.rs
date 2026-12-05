@@ -84,10 +84,10 @@ impl FloorCoverGrid {
         self.get(coords).map_or(&[], |cell| cell.as_slice())
     }
 
-    /// Despawns floor covers at `coords` on `lowest` and all levels above it.
-    pub fn despawn_from_level_upwards(&self, commands: &mut Commands, coords: GridCoords, lowest: AltitudeLevel) {
-        for entry in self.entries_at(coords).iter().filter(|entry| entry.level.three_layer_index() >= lowest.three_layer_index()) {
-            commands.entity(entry.entity).despawn();
-        }
+    /// Floor covers at `coords` on `lowest`'s floor and every floor above it, none outside the map.
+    pub fn entities_from_level_upwards(&self, coords: GridCoords, lowest: AltitudeLevel) -> impl Iterator<Item = Entity> + '_ {
+        self.entries_at(coords).iter()
+            .filter(move |entry| entry.level.three_layer_index() >= lowest.three_layer_index())
+            .map(|entry| entry.entity)
     }
 }

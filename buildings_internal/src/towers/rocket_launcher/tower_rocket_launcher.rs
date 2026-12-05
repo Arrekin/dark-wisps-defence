@@ -17,6 +17,7 @@ use persistence::prelude::*;
 use resources::prelude::*;
 use shards::prelude::*;
 use states::prelude::*;
+use targeting::prelude::TargetLock;
 use weaponry::prelude::*;
 use wisps::prelude::*;
 
@@ -29,7 +30,7 @@ impl Plugin for TowerRocketLauncherPlugin {
         app
             .add_observer(BuilderTowerRocketLauncher::on_builder_add_spawn_tower_rocket_launcher)
             .add_observer(on_tower_rocket_launcher_place_request_do_so)
-            .add_systems(Update, shoot_targets.after(TowerAimingSystems).run_if(in_state(GameState::Running)))
+            .add_systems(Update, shoot_targets.after(TowerAimSystems).run_if(in_state(GameState::Running)))
             .add_systems(CollectSave, collect_tower_rocket_launchers)
             .register_loader(MapLoadingStage::SpawnMapElements, "tower_rocket_launchers", load_tower_rocket_launchers)
             .register_building(BuildingType::Tower(TowerType::RocketLauncher), almanach_info);
@@ -121,6 +122,7 @@ impl BuilderTowerRocketLauncher {
                 building_info.world_sprite(),
                 area,
                 TowerTopRotation { current_angle: builder.top_angle },
+                SmoothTurret,
                 NeedsPower,
                 related![Indicators[
                     IndicatorType::NoPower,
@@ -215,12 +217,13 @@ fn load_tower_rocket_launchers(ctx: &mut LoadContext) -> LoadResult {
 
 fn shoot_targets(
     mut commands: Commands,
-    mut tower_rocket_launchers: Query<(&GridArea, &Transform, &mut TowerShootingTimer, &TowerWispTarget, &TowerTopRotation, &AttackDamage), (With<TowerRocketLauncher>, With<IsOperational>)>,
-    wisps: Query<(Entity, &Transform), With<Wisp>>,
+    mut tower_rocket_launchers: Query<(&GridArea, &Transform, &mut TowerShootingTimer, &TargetLock, &TowerTopRotation, &AttackDamage), (With<TowerRocketLauncher>, With<IsOperational>)>,
+    wisps: Query<&Transform, With<Wisp>>,
 ) {
-    for (area, transform, mut timer, target, top_rotation, attack_damage) in tower_rocket_launchers.iter_mut() {
+    for (area, transform, mut timer, lock, top_rotation, attack_damage) in tower_rocket_launchers.iter_mut() {
         if !timer.0.is_finished() { continue; }
-        let Some(Ok((target_wisp, wisp_transform))) = target.wisp().map(|wisp| wisps.get(wisp)) else { continue; };
+        let Some(target_wisp) = lock.entity() else { continue; };
+        let Ok(wisp_transform) = wisps.get(target_wisp) else { continue; };
         if !top_rotation.is_facing(wisp_transform.translation.xy() - transform.translation.xy()) { continue; }
 
         let tower_world_width = area.imprint.world_size().x;

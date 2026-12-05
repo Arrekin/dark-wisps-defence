@@ -27,15 +27,6 @@ impl GeneratedFlameStream {
     }
 }
 
-// ── Events ─────────────────────────────────────────────────────────────────────────────
-
-/// Triggered on the generator entity when a cut-off stream finishes burning out.
-#[derive(EntityEvent, Clone, Copy)]
-pub struct FlameStreamBurntOut {
-    #[event_target]
-    pub generator: Entity,
-}
-
 // ── System sets ────────────────────────────────────────────────────────────────────────
 
 /// Advances stream fuel, computes `FlameStream::hit` and deals its damage. Update stream geometry
@@ -124,14 +115,13 @@ impl FlameStream {
         }
     }
 
-    /// Advances fuel by `travel` world units. Returns `true` when a venting stream completes burnout.
-    pub fn advance(&mut self, travel: f32) -> bool {
+    /// Advances fuel by `travel` world units.
+    pub fn advance(&mut self, travel: f32) {
         let length = self.length;
         match self.state {
-            FlameStreamState::Unarmed | FlameStreamState::Armed => false,
+            FlameStreamState::Unarmed | FlameStreamState::Armed => {}
             FlameStreamState::Firing { head } => {
                 self.state = FlameStreamState::Firing { head: (head + travel).min(length) };
-                false
             }
             FlameStreamState::Venting { head, tail, disarmed } => {
                 let tail = tail + travel;
@@ -141,7 +131,6 @@ impl FlameStream {
                     (true, false) => FlameStreamState::Armed,
                     (true, true) => FlameStreamState::Unarmed,
                 };
-                burnt_out
             }
         }
     }

@@ -38,7 +38,7 @@ impl Bounds {
     /// Iterates every cell as local coords `(0,0)..(width-1,height-1)`, row-major with `x` fastest.
     /// The position of each item equals the [`Self::index`] of that cell, so `enumerate` yields indices.
     pub fn iter(self) -> impl Iterator<Item = GridCoords> {
-        (0..self.height).flat_map(move |y| (0..self.width).map(move |x| GridCoords { x, y }))
+        (0..self.height).flat_map(move |y| (0..self.width).map(move |x| GridCoords::new(x, y)))
     }
 }
 
@@ -81,6 +81,7 @@ pub struct GridCoords {
     pub y: i32,
 }
 impl GridCoords {
+    pub const fn new(x: i32, y: i32) -> Self { Self { x, y } }
     pub fn from_transform(transform: &Transform) -> Self {
         Self::from_world_position(transform.translation.xy())
     }
@@ -134,6 +135,11 @@ impl From<GridCoords> for (i32, i32) {
 impl From<GridCoords> for IVec2 {
     fn from(coords: GridCoords) -> Self {
         IVec2::new(coords.x, coords.y)
+    }
+}
+impl From<IVec2> for GridCoords {
+    fn from(vector: IVec2) -> Self {
+        Self::new(vector.x, vector.y)
     }
 }
 impl std::fmt::Display for GridCoords {
@@ -327,10 +333,13 @@ impl GridArea {
         let Bounds { width, height } = imprint.into();
         Self::new(center.shifted((-(width / 2), -(height / 2))), imprint)
     }
+    /// Rectangle with `low` and `high` as its inclusive bottom-left and top-right cells.
+    pub fn spanning(low: GridCoords, high: GridCoords, level: AltitudeLevel) -> Self {
+        Self::new(low.at(level), GridImprint::Rectangle { width: high.x - low.x + 1, height: high.y - low.y + 1 })
+    }
     /// Smallest rectangle of cells that contains `rect`.
     pub fn covering(rect: Rect, level: AltitudeLevel) -> Self {
-        let (min, max) = (GridCoords::from_world_position(rect.min), GridCoords::from_world_position(rect.max));
-        Self::new(min.at(level), GridImprint::Rectangle { width: max.x - min.x + 1, height: max.y - min.y + 1 })
+        Self::spanning(GridCoords::from_world_position(rect.min), GridCoords::from_world_position(rect.max), level)
     }
     /// Smallest grid rectangle enclosing the circle. `center` and `radius` use world units.
     pub fn covering_circle(center: Vec2, radius: f32, level: AltitudeLevel) -> Self {
@@ -369,9 +378,44 @@ impl GridArea {
         self.origin.coords.to_world_position() + local_offset
     }
 
+    /// The position of `coords` in [`Self::iter`], or `None` if the area does not contain it.
+    pub fn local_index_of(&self, coords: GridCoords) -> Option<usize> {
+        let local = coords.shifted((-self.origin.coords.x, -self.origin.coords.y));
+        match self.imprint {
+            GridImprint::Rectangle { .. } => Bounds::from(self.imprint).index_checked(local),
+            GridImprint::Plus { extents } => {
+                if !Bounds::from(self.imprint).contains(local) { return None; }
+                let column_length = 2 * extents + 1;
+                let index = if local.x == extents {
+                    local.y
+                } else if local.y == extents {
+                    column_length + if local.x < extents { local.x } else { local.x - 1 }
+                } else {
+                    return None;
+                };
+                Some(index as usize)
+            }
+        }
+    }
     /// Iterates all cells of the area. Does not check map bounds.
     pub fn iter(&self) -> GridAreaIter {
         GridAreaIter { area: *self, x: 0, y: 0 }
+    }
+    /// Iterates the positions of all cells of the area at the area's level. Does not check map
+    /// bounds.
+    pub fn positions(&self) -> impl Iterator<Item = GridPosition> + use<> {
+        let level = self.origin.level;
+        self.iter().map(move |coords| coords.at(level))
+    }
+    /// The rectangle of the area's bounding box inside `bounds`, or `None` if they do not overlap.
+    pub fn bounding_box_within(&self, bounds: Bounds) -> Option<Self> {
+        let Bounds { width, height } = self.imprint.into();
+        let low = GridCoords::new(self.origin.coords.x.max(0), self.origin.coords.y.max(0));
+        let high = GridCoords::new(
+            (self.origin.coords.x + width - 1).min(bounds.width - 1),
+            (self.origin.coords.y + height - 1).min(bounds.height - 1),
+        );
+        (low.x <= high.x && low.y <= high.y).then(|| Self::spanning(low, high, self.origin.level))
     }
     /// Iterates cells of the area, skipping any that fall outside `bounds`.
     pub fn iter_in_bounds(&self, bounds: Bounds) -> impl Iterator<Item = GridCoords> + use<> {
@@ -475,16 +519,6 @@ pub enum RangeType {
     Circle,
 }
 
-/// The levels of a cell where a tower searches for targets.
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[component(immutable)]
-pub enum TargetLevels {
-    /// The top of the cell.
-    #[default]
-    Tops,
-    EveryLevel,
-}
-
 /// Region between inclusive `min` and `max` distances from `area`, measured using `range_type`.
 ///
 /// Both limits use cells as the unit of distance. A positive minimum excludes the inner region.
@@ -506,6 +540,16 @@ impl AreaRange {
         self.spans(distance)
     }
 
+    /// Distance from the range's area to the nearest point of the cell at `coords`, in cells: grid
+    /// steps for cell ranges, Euclidean distance from the area's centre for circular ranges. No
+    /// point of the cell is closer.
+    pub fn cell_distance(&self, coords: GridCoords) -> f32 {
+        match self.range_type {
+            RangeType::Cells => self.area.distance_to(coords) as f32,
+            RangeType::Circle => self.circle_distances_to_cell(coords).0,
+        }
+    }
+
     /// Tests whether the range intersects the cell at `coords`, including its boundary.
     pub fn reaches_cell(&self, coords: GridCoords) -> bool {
         match self.range_type {
@@ -514,6 +558,29 @@ impl AreaRange {
                 let (nearest, farthest) = self.circle_distances_to_cell(coords);
                 nearest <= self.max && self.min <= farthest
             }
+        }
+    }
+
+    /// Tests whether the reached cell at `coords` lies on the range's edge. For cell ranges that
+    /// is the maximum distance, and the minimum distance when the minimum is positive. For circular
+    /// ranges it is a cell either boundary crosses.
+    pub fn is_edge_cell(&self, coords: GridCoords) -> bool {
+        match self.range_type {
+            RangeType::Cells => {
+                let distance = self.area.distance_to(coords) as f32;
+                distance == self.max.floor() || (self.min > 0. && distance == self.min.ceil())
+            }
+            RangeType::Circle => self.crosses_edge(coords, 0.),
+        }
+    }
+
+    /// Whether a target at `world_position`, in a cell the range reaches, lies within the range. Cell
+    /// ranges admit every reached cell; circular ranges admit an edge cell's target only if the circle
+    /// contains it.
+    pub fn admits(&self, world_position: Vec2, in_edge_cell: bool) -> bool {
+        match self.range_type {
+            RangeType::Cells => true,
+            RangeType::Circle => !in_edge_cell || self.contains(world_position),
         }
     }
 
@@ -556,5 +623,27 @@ impl AreaRange {
         let nearest = center.clamp(cell.min, cell.max).distance(center) / CELL_SIZE;
         let farthest = ((center - cell.center()).abs() + cell.half_size()).length() / CELL_SIZE;
         (nearest, farthest)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_index_of_follows_iteration_order() {
+        let origin = GridCoords::new(3, -2).at(AltitudeLevel::OnGround);
+        for imprint in [GridImprint::Rectangle { width: 4, height: 3 }, GridImprint::Plus { extents: 2 }, GridImprint::Plus { extents: 0 }] {
+            let area = GridArea::new(origin, imprint);
+            for (index, coords) in area.iter().enumerate() {
+                assert_eq!(area.local_index_of(coords), Some(index), "{imprint:?} at {coords}");
+            }
+            let Bounds { width, height } = imprint.into();
+            let outside = (-1..=height).flat_map(|y| (-1..=width).map(move |x| origin.coords.shifted((x, y))))
+                .filter(|&coords| !area.contains(coords));
+            for coords in outside {
+                assert_eq!(area.local_index_of(coords), None, "{imprint:?} at {coords}");
+            }
+        }
     }
 }

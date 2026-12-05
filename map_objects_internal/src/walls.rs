@@ -7,7 +7,7 @@ use grids::placement::{
     PlacementValidity, RemoveRequest, RemoveResult, ReplaceExisting, ReservedCoords, UiPlacementSession,
 };
 use hud::prelude::BuilderSideMenuItemTooltip;
-use indexes::{floor_cover::FloorCoverGrid, obstacles::GridStructure, prelude::{ObstacleCell, ObstacleGrid}, wisps::WispsGrid};
+use indexes::{floor_cover::FloorCoverGrid, obstacles::GridStructure, prelude::{ObstacleCell, ObstacleGrid}, targets::{TargetGrid, TargetKinds}};
 use logging::prelude::*;
 use map_objects::{
     prelude::{StructureShape, Wall},
@@ -218,7 +218,7 @@ pub(crate) struct WallPlacementRules<'w, 's> {
     commands: Commands<'w, 's>,
     obstacle_grid: Res<'w, ObstacleGrid>,
     reserved_coords: ResMut<'w, ReservedCoords>,
-    wisps_grid: ResMut<'w, WispsGrid>,
+    target_grid: Res<'w, TargetGrid>,
     floor_cover_grid: Res<'w, FloorCoverGrid>,
 }
 impl WallPlacementRules<'_, '_> {
@@ -252,8 +252,10 @@ impl WallPlacementRules<'_, '_> {
         // Solid and ramp walls fill `OnGround`, displacing occupants at `OnGround` and above.
         if !shape.is_hollow() {
             for coords in area {
-                self.wisps_grid.despawn_from_level_upwards(&mut self.commands, coords, AltitudeLevel::OnGround);
-                self.floor_cover_grid.despawn_from_level_upwards(&mut self.commands, coords, AltitudeLevel::OnGround);
+                let wisps = self.target_grid.entities_from_level_upwards(coords, AltitudeLevel::OnGround, TargetKinds::WISP);
+                for occupant in wisps.chain(self.floor_cover_grid.entities_from_level_upwards(coords, AltitudeLevel::OnGround)) {
+                    self.commands.entity(occupant).despawn();
+                }
             }
         }
         #[debug_player("Wall placed at {}", area.origin)]
@@ -268,8 +270,10 @@ impl WallPlacementRules<'_, '_> {
         #[debug_player("Wall removed at {coords}")]
         self.commands.entity(wall).despawn();
         // Removing the wall removes the `OnElevation` floor above it.
-        self.wisps_grid.despawn_from_level_upwards(&mut self.commands, coords, AltitudeLevel::OnElevation);
-        self.floor_cover_grid.despawn_from_level_upwards(&mut self.commands, coords, AltitudeLevel::OnElevation);
+        let wisps = self.target_grid.entities_from_level_upwards(coords, AltitudeLevel::OnElevation, TargetKinds::WISP);
+        for occupant in wisps.chain(self.floor_cover_grid.entities_from_level_upwards(coords, AltitudeLevel::OnElevation)) {
+            self.commands.entity(occupant).despawn();
+        }
         Ok(())
     }
 

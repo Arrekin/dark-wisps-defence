@@ -3,8 +3,6 @@
 //! Fuel advancement and cone hit detection for `FlameStream` entities.
 //!
 //! - **Fuel:** Advances `head` (and `tail` while venting) outward from `nozzle` at `FUEL_SPEED`.
-//!   Emits `FlameStreamBurntOut` on the generator entity once a venting stream's `tail` passes
-//!   `length + BURNOUT_DISTANCE`.
 //! - **Hit detection:** Steps grid columns along the stream's dominant axis from `nozzle` to
 //!   `length` and finds the smallest axial distance within the cone and active `fuel` range.
 //!   Only wisps at the top of a cell can be hit.
@@ -20,10 +18,10 @@ use bevy::prelude::*;
 
 use alteration::modifiers::prelude::AttackDamage;
 use game_core::prelude::{AltitudeLevel, CELL_SIZE, DamageMessage, GridArea, GridCoords, GridImprint, Property};
-use indexes::{prelude::ObstacleGrid, wisps::WispsGrid};
+use indexes::{prelude::ObstacleGrid, targets::{TargetGrid, TargetKinds}};
 use states::prelude::GameState;
 use weaponry::{
-    flame_stream::{FlameHit, FlameStreamBurntOut, FlameStreamGeneratedBy, FlameStreamSystems},
+    flame_stream::{FlameHit, FlameStreamGeneratedBy, FlameStreamSystems},
     prelude::*,
 };
 use wisps::prelude::Wisp;
@@ -45,33 +43,30 @@ const FUEL_SPEED: f32 = 1200.;
 const WISP_HIT_RADIUS: f32 = 8.;
 
 fn advance_flame_streams(
-    mut commands: Commands,
     time: Res<Time>,
-    mut streams: Query<(&mut FlameStream, &FlameStreamGeneratedBy)>,
+    mut streams: Query<&mut FlameStream>,
 ) {
     let travel = FUEL_SPEED * time.delta_secs();
-    for (mut stream, generated_by) in streams.iter_mut() {
-        if stream.advance(travel) {
-            commands.trigger(FlameStreamBurntOut { generator: generated_by.0 });
-        }
+    for mut stream in streams.iter_mut() {
+        stream.advance(travel);
     }
 }
 
 fn update_flame_stream_hits(
     obstacle_grid: Res<ObstacleGrid>,
-    wisps_grid: Res<WispsGrid>,
+    target_grid: Res<TargetGrid>,
     mut streams: Query<&mut FlameStream>,
     wisps: Query<&Transform, With<Wisp>>,
 ) {
     for mut stream in streams.iter_mut() {
-        stream.hit = stream.fuel().and_then(|fuel| nearest_hit(&stream, fuel, &obstacle_grid, &wisps_grid, &wisps));
+        stream.hit = stream.fuel().and_then(|fuel| nearest_hit(&stream, fuel, &obstacle_grid, &target_grid, &wisps));
     }
 }
 
 fn damage_flame_hits(
     mut damage_messages: MessageWriter<DamageMessage>,
     time: Res<Time>,
-    wisps_grid: Res<WispsGrid>,
+    target_grid: Res<TargetGrid>,
     streams: Query<(&FlameStream, &FlameStreamGeneratedBy)>,
     generators: Query<&AttackDamage>,
 ) {
@@ -79,7 +74,7 @@ fn damage_flame_hits(
         let Some(hit) = &stream.hit else { continue; };
         let Ok(attack_damage) = generators.get(generated_by.0) else { continue; };
         let damage = attack_damage.get() * time.delta_secs();
-        for &wisp in wisps_grid.wisps_at(hit.position) {
+        for wisp in target_grid.entities_at(hit.position, TargetKinds::WISP) {
             damage_messages.write(DamageMessage { target: wisp, amount: damage });
         }
     }
@@ -96,12 +91,12 @@ fn hit_distance(stream: &FlameStream, position: Vec2) -> Option<f32> {
 
 /// Finds the wisp at the top of a cell with the smallest axial distance covered by `fuel` inside
 /// the stream cone.
-fn nearest_hit(stream: &FlameStream, fuel: RangeInclusive<f32>, obstacle_grid: &ObstacleGrid, wisps_grid: &WispsGrid, wisps: &Query<&Transform, With<Wisp>>) -> Option<FlameHit> {
+fn nearest_hit(stream: &FlameStream, fuel: RangeInclusive<f32>, obstacle_grid: &ObstacleGrid, target_grid: &TargetGrid, wisps: &Query<&Transform, With<Wisp>>) -> Option<FlameHit> {
     let mut nearest: Option<FlameHit> = None;
     for (column_distance, slice) in columns(stream) {
         if nearest.as_ref().is_some_and(|hit| column_distance > hit.distance) { break; }
         for top in obstacle_grid.tops_in(slice) {
-            for &wisp in wisps_grid.wisps_at(top) {
+            for wisp in target_grid.entities_at(top, TargetKinds::WISP) {
                 let Ok(wisp_transform) = wisps.get(wisp) else { continue; };
                 let Some(distance) = hit_distance(stream, wisp_transform.translation.xy()) else { continue; };
                 if !fuel.contains(&distance) { continue; }
@@ -142,7 +137,7 @@ fn columns(stream: &FlameStream) -> impl Iterator<Item = (f32, GridArea)> {
         let low = cell_of(ends[0].min(ends[1]) - reach);
         let high = cell_of(ends[0].max(ends[1]) + reach);
         let span = high - low + 1;
-        let (origin, width, height) = if along == 0 { (GridCoords { x: column, y: low }, 1, span) } else { (GridCoords { x: low, y: column }, span, 1) };
+        let (origin, width, height) = if along == 0 { (GridCoords::new(column, low), 1, span) } else { (GridCoords::new(low, column), span, 1) };
         (near, GridArea::new(origin.at(AltitudeLevel::TopLevel), GridImprint::Rectangle { width, height }))
     })
 }

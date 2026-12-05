@@ -9,13 +9,14 @@ use buildings::prelude::*;
 use game_core::prelude::*;
 use grids::placement::{PlaceRequest, PlaceResult, PlacementObject, PlacementSession};
 use hud::prelude::{IndicatorDisplay, IndicatorType, Indicators};
+use indexes::{reach::Reach, targets::TargetKinds};
 use logging::prelude::*;
 use persistence::prelude::*;
 use resources::prelude::*;
 use shards::prelude::*;
 use states::prelude::*;
+use targeting::prelude::TargetQuery;
 use weaponry::prelude::*;
-use wisps::prelude::*;
 
 use crate::common::*;
 
@@ -26,7 +27,7 @@ impl Plugin for TowerEmitterPlugin {
         app
             .add_observer(BuilderTowerEmitter::on_builder_add_spawn_tower_emitter)
             .add_observer(on_tower_emitter_place_request_do_so)
-            .add_systems(Update, shoot_targets.after(TowerAimingSystems).run_if(in_state(GameState::Running)))
+            .add_systems(Update, shoot_targets.after(TowerAimSystems).run_if(in_state(GameState::Running)))
             .add_systems(CollectSave, collect_tower_emitters)
             .register_loader(MapLoadingStage::SpawnMapElements, "tower_emitters", load_tower_emitters)
             .register_building(BuildingType::Tower(TowerType::Emitter), almanach_info);
@@ -182,16 +183,17 @@ fn load_tower_emitters(ctx: &mut LoadContext) -> LoadResult {
     })
 }
 
+/// Sends a ripple once the emitter is reloaded and a wisp is within its range.
 fn shoot_targets(
     mut commands: Commands,
-    mut tower_emitters: Query<(&Transform, &MaxAttackRange, &mut TowerShootingTimer, &TowerWispTarget), (With<TowerEmitter>, With<IsOperational>)>,
-    wisps: Query<(), With<Wisp>>,
+    target_query: TargetQuery,
+    mut tower_emitters: Query<(&Transform, &Reach, AttackAreaRange, &mut TowerShootingTimer), (With<TowerEmitter>, With<IsOperational>)>,
 ) {
-    for (transform, attack_range, mut timer, target) in tower_emitters.iter_mut() {
+    for (transform, reach, attack_range, mut timer) in tower_emitters.iter_mut() {
         if !timer.0.is_finished() { continue; }
-        if !target.wisp().is_some_and(|wisp| wisps.contains(wisp)) { continue; }
+        if !target_query.any_in_reach(reach, TargetKinds::WISP, &attack_range.area_range()) { continue; }
 
-        commands.spawn(BuilderRipple::new(transform.translation.xy(), attack_range.in_world_units()));
+        commands.spawn(BuilderRipple::new(transform.translation.xy(), attack_range.max_range.in_world_units()));
         timer.0.reset();
     }
 }

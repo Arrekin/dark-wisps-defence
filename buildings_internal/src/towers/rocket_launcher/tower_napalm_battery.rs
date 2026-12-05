@@ -29,6 +29,7 @@ use resources::prelude::*;
 use session::GameClock;
 use shards::prelude::*;
 use states::prelude::*;
+use targeting::prelude::TargetLock;
 use weaponry::{lob::{LobArc, LobPreviewShown, LobProfile}, prelude::*};
 use wisps::prelude::*;
 
@@ -40,7 +41,7 @@ impl Plugin for TowerNapalmBatteryPlugin {
         let almanach_info = BuilderTowerNapalmBattery::almanach_info(app.world().resource::<AssetServer>());
         app
             .add_systems(Update, (
-                shoot_targets.after(TowerAimingSystems).run_if(in_state(GameState::Running)),
+                shoot_targets.after(TowerAimSystems).run_if(in_state(GameState::Running)),
                 sync_lob_arc_with_salvo_or_predictive_aiming.in_set(TowerLobArcSystems),
             ))
             .add_observer(BuilderTowerNapalmBattery::on_builder_add_spawn_tower_napalm_battery)
@@ -164,6 +165,7 @@ impl BuilderTowerNapalmBattery {
                 building_info.world_sprite(),
                 area,
                 TowerTopRotation { current_angle: builder.top_angle },
+                SmoothTurret,
                 NeedsPower,
                 related![Indicators[
                     IndicatorType::NoPower,
@@ -261,13 +263,14 @@ fn shoot_targets(
     clock: Res<GameClock>,
     map_info: Res<MapInfo>,
     predictive_aim: PredictiveAim,
-    mut tower_napalm_batteries: Query<(Entity, &Transform, &LobProfile, &mut TowerShootingTimer, &TowerWispTarget, &TowerTopRotation), (With<TowerNapalmBattery>, With<IsOperational>)>,
+    mut tower_napalm_batteries: Query<(Entity, &Transform, &LobProfile, &mut TowerShootingTimer, &TargetLock, &TowerTopRotation), (With<TowerNapalmBattery>, With<IsOperational>)>,
     wisps: Query<&Transform, With<Wisp>>,
 ) {
-    for (tower, transform, lob_profile, mut timer, target, top_rotation) in tower_napalm_batteries.iter_mut() {
+    for (tower, transform, lob_profile, mut timer, lock, top_rotation) in tower_napalm_batteries.iter_mut() {
         if !timer.0.is_finished() { continue; }
-        let Some(wisp) = target.wisp() else { continue; };
-        let (Ok(wisp_transform), Some(aim_coords)) = (wisps.get(wisp), predictive_aim.next_cell(wisp)) else { continue; };
+        let Some(wisp) = lock.entity() else { continue; };
+        let Ok(wisp_transform) = wisps.get(wisp) else { continue; };
+        let Some(aim_coords) = predictive_aim.next_cell(wisp) else { continue; };
 
         let tower_center = transform.translation.xy();
         if !top_rotation.is_facing(wisp_transform.translation.xy() - tower_center) { continue; }
@@ -296,15 +299,14 @@ fn shoot_targets(
 /// Updates [`LobArc`] on previewed batteries to the soonest-launching queued bomb in the active
 /// salvo, or to the target wisp's predicted next cell when no salvo is mid-launch.
 ///
-/// Removes [`LobArc`] when no bomb is queued and the battery is non-operational or has no targets;
-/// retains the previous arc while [`TowerWispTarget::SearchForNewTarget`] is pending.
+/// Removes [`LobArc`] when no bomb is queued and the battery has no lock.
 fn sync_lob_arc_with_salvo_or_predictive_aiming(
     mut commands: Commands,
     predictive_aim: PredictiveAim,
-    batteries: Query<(Entity, &Transform, &LobProfile, &TowerWispTarget, Has<IsOperational>, Option<&FiredProjectiles>, Option<&LobArc>), (With<TowerNapalmBattery>, With<LobPreviewShown>)>,
+    batteries: Query<(Entity, &Transform, &LobProfile, &TargetLock, Option<&FiredProjectiles>, Option<&LobArc>), (With<TowerNapalmBattery>, With<LobPreviewShown>)>,
     waiting_bombs: Query<(&LobArc, &ProjectileLaunchCounter)>,
 ) {
-    for (battery, transform, lob_profile, target, is_operational, fired_projectiles, current_arc) in batteries.iter() {
+    for (battery, transform, lob_profile, &lock, fired_projectiles, current_arc) in batteries.iter() {
         let soonest_bomb_arc = fired_projectiles.into_iter().flat_map(FiredProjectiles::iter)
             .filter_map(|bomb| waiting_bombs.get(bomb).ok())
             .min_by(|(_, a), (_, b)| a.launch_at.total_cmp(&b.launch_at))
@@ -312,11 +314,11 @@ fn sync_lob_arc_with_salvo_or_predictive_aiming(
         let arc = match soonest_bomb_arc {
             Some(arc) => arc,
             None => {
-                if !is_operational || target.has_no_targets() {
+                let Some(wisp) = lock.entity() else {
                     if current_arc.is_some() { commands.entity(battery).remove::<LobArc>(); }
                     continue;
-                }
-                let Some(aim_coords) = target.wisp().and_then(|wisp| predictive_aim.next_cell(wisp)) else { continue; };
+                };
+                let Some(aim_coords) = predictive_aim.next_cell(wisp) else { continue; };
                 lob_profile.arc(transform.translation.xy(), aim_coords.world_center())
             }
         };

@@ -6,7 +6,7 @@ use grids::placement::{
     BeginPlacing, PlaceRequest, PlaceResult, PlacementFeedback, PlacementModes, PlacementObject, PlacementSession, PlacementValidity,
     RemoveRequest, RemoveResult, ReservedCoords, UiPlacementSession,
 };
-use indexes::{prelude::ObstacleGrid, wisps::WispsGrid};
+use indexes::{prelude::ObstacleGrid, targets::{TargetGrid, TargetKinds}};
 use logging::prelude::*;
 use persistence::{prelude::*, rusqlite};
 use resources::prelude::*;
@@ -42,7 +42,6 @@ impl BuilderWisp {
     pub fn on_builder_add_spawn_wisp(
         trigger: On<Add<BuilderWisp>>,
         mut commands: Commands,
-        mut wisps_grid: ResMut<WispsGrid>,
         builders: Query<&BuilderWisp>,
     ) {
         let entity = trigger.entity;
@@ -80,7 +79,6 @@ impl BuilderWisp {
                 ]],
             ))
             .trigger(move |entity| ObjectFaceRequest::world(entity, MapObject::Wisp(builder.wisp_type)));
-        wisps_grid.wisp_add(builder.grid_position, entity);
     }
 }
 
@@ -156,7 +154,7 @@ pub(crate) fn on_begin_placing_set_up_wisp_placement_session(
 pub(crate) struct WispPlacementRules<'w, 's> {
     commands: Commands<'w, 's>,
     obstacle_grid: Res<'w, ObstacleGrid>,
-    wisps_grid: ResMut<'w, WispsGrid>,
+    target_grid: Res<'w, TargetGrid>,
     reserved_coords: Res<'w, ReservedCoords>,
 }
 impl WispPlacementRules<'_, '_> {
@@ -169,7 +167,7 @@ impl WispPlacementRules<'_, '_> {
     fn can_take_wisp(&self, coords: GridCoords) -> bool {
         if !self.obstacle_grid.bounds.contains(coords) { return false; }
         let top = self.obstacle_grid.top_position(coords);
-        self.obstacle_grid[top].is_empty() && self.wisps_grid.wisps_at(top).is_empty()
+        self.obstacle_grid[top].is_empty() && !self.target_grid.any_at(top, TargetKinds::WISP)
     }
 
     #[log_tags(Tag::Wave)]
@@ -182,14 +180,10 @@ impl WispPlacementRules<'_, '_> {
     }
 
     #[log_tags(Tag::Wave)]
-    fn remove(&mut self, coords: GridCoords, wisps: &Query<&GridArea, With<Wisp>>) -> Result<(), RemoveResult> {
-        if !self.wisps_grid.bounds.contains(coords) { return Err(RemoveResult::NothingToRemove); }
-        let wisp_entities: Vec<Entity> = self.wisps_grid.wisps_in_cell(coords).collect();
+    fn remove(&mut self, coords: GridCoords) -> Result<(), RemoveResult> {
         let mut removed_any = false;
-        for wisp_entity in wisp_entities {
-            let Ok(wisp_area) = wisps.get(wisp_entity) else { continue };
+        for wisp_entity in self.target_grid.entities_at(coords.at(AltitudeLevel::AllEncompassing), TargetKinds::WISP) {
             #[debug_player("Wisp removed at {coords}")]
-            self.wisps_grid.wisp_remove(wisp_area.origin, wisp_entity);
             self.commands.entity(wisp_entity).despawn();
             removed_any = true;
         }
@@ -219,10 +213,9 @@ impl WispPlacementRules<'_, '_> {
         trigger: On<RemoveRequest>,
         mut rules: WispPlacementRules,
         placement_sessions: Query<(&PlacementObject, Option<&GridArea>), With<PlacementSession>>,
-        wisps: Query<&GridArea, With<Wisp>>,
     ) {
         let Ok((&PlacementObject(MapObject::Wisp(_)), area)) = placement_sessions.get(trigger.placement_session) else { return };
-        let outcome = area.ok_or(RemoveResult::InvalidSession).and_then(|area| rules.remove(area.origin.coords, &wisps));
+        let outcome = area.ok_or(RemoveResult::InvalidSession).and_then(|area| rules.remove(area.origin.coords));
         trigger.report(&mut rules.commands, outcome);
     }
 }

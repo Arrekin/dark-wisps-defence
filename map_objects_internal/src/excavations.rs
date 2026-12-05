@@ -22,7 +22,7 @@ use grids::placement::{
     PlacementValidity, RemoveRequest, RemoveResult, ReplaceExisting, ReservedCoords, UiPlacementSession,
 };
 use hud::prelude::BuilderSideMenuItemTooltip;
-use indexes::{emissions::EmissionsRecalculation, floor_cover::FloorCoverGrid, obstacles::GridStructure, prelude::{ObstacleCell, ObstacleGrid}, wisps::WispsGrid};
+use indexes::{emissions::EmissionsRecalculation, floor_cover::FloorCoverGrid, obstacles::GridStructure, prelude::{ObstacleCell, ObstacleGrid}, targets::{TargetGrid, TargetKinds}};
 use logging::prelude::*;
 use map_objects::prelude::{ExcavationShape, StructureShape};
 use persistence::{prelude::*, rusqlite};
@@ -80,7 +80,7 @@ pub(crate) struct ExcavationPlacementRules<'w, 's> {
     commands: Commands<'w, 's>,
     obstacle_grid: ResMut<'w, ObstacleGrid>,
     reserved_coords: Res<'w, ReservedCoords>,
-    wisps_grid: ResMut<'w, WispsGrid>,
+    target_grid: Res<'w, TargetGrid>,
     floor_cover_grid: Res<'w, FloorCoverGrid>,
     emissions_recalculation: ResMut<'w, RequestFlag<EmissionsRecalculation>>,
 }
@@ -111,8 +111,10 @@ impl ExcavationPlacementRules<'_, '_> {
         self.obstacle_grid.excavate(coords, shape);
         // Pits and ramps remove the ground floor, invalidating occupants at all levels.
         if !shape.keeps_ground_floor() {
-            self.wisps_grid.despawn_from_level_upwards(&mut self.commands, coords, AltitudeLevel::Underground);
-            self.floor_cover_grid.despawn_from_level_upwards(&mut self.commands, coords, AltitudeLevel::Underground);
+            let wisps = self.target_grid.entities_from_level_upwards(coords, AltitudeLevel::Underground, TargetKinds::WISP);
+            for occupant in wisps.chain(self.floor_cover_grid.entities_from_level_upwards(coords, AltitudeLevel::Underground)) {
+                self.commands.entity(occupant).despawn();
+            }
         }
         self.emissions_recalculation.request();
         Ok(())
@@ -125,8 +127,10 @@ impl ExcavationPlacementRules<'_, '_> {
         #[debug_player("Excavation filled at {coords}")]
         self.obstacle_grid.fill_excavation(coords);
         // Filling removes the underground space and any occupants in the cell.
-        self.wisps_grid.despawn_from_level_upwards(&mut self.commands, coords, AltitudeLevel::Underground);
-        self.floor_cover_grid.despawn_from_level_upwards(&mut self.commands, coords, AltitudeLevel::Underground);
+        let wisps = self.target_grid.entities_from_level_upwards(coords, AltitudeLevel::Underground, TargetKinds::WISP);
+        for occupant in wisps.chain(self.floor_cover_grid.entities_from_level_upwards(coords, AltitudeLevel::Underground)) {
+            self.commands.entity(occupant).despawn();
+        }
         self.emissions_recalculation.request();
         Ok(())
     }
@@ -204,7 +208,7 @@ fn collect_excavations(
 
 fn load_excavation_pits(ctx: &mut LoadContext) -> LoadResult {
     ctx.for_each_row("SELECT x, y FROM excavation_pits", |ctx, row| {
-        let coords = GridCoords { x: row.get(0)?, y: row.get(1)? };
+        let coords = GridCoords::new(row.get(0)?, row.get(1)?);
         ctx.push(excavate_loaded_cell(coords, ExcavationShape::Pit));
         Ok(())
     })
@@ -214,7 +218,7 @@ fn load_excavation_shapes(ctx: &mut LoadContext) -> LoadResult {
     let query = "SELECT excavation_shapes.x, excavation_shapes.y, excavation_ramps.high_side FROM excavation_shapes \
         LEFT JOIN excavation_ramps ON excavation_ramps.x = excavation_shapes.x AND excavation_ramps.y = excavation_shapes.y";
     ctx.for_each_row(query, |ctx, row| {
-        let coords = GridCoords { x: row.get(0)?, y: row.get(1)? };
+        let coords = GridCoords::new(row.get(0)?, row.get(1)?);
         // Load hollowed sides only for flat shapes; ramps have none.
         let shape = match row.get_parsed_optional::<EdgeSide>(2)? {
             Some(high_side) => StructureShape::Ramp { high_side },

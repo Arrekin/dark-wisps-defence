@@ -23,6 +23,7 @@ fn main() {
             session_internal::SessionPlugin,
             almanach::AlmanachPlugin,
             indexes_internal::IndexesPlugin,
+            targeting_internal::TargetingPlugin,
             visuals_internal::VisualsPlugin,
             viewport::ViewportPlugin,
             widgets_internal::WidgetsPlugin,

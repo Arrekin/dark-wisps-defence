@@ -15,7 +15,7 @@ use alteration::{
     modifiers::prelude::MovementSpeed,
 };
 use game_core::prelude::{AltitudeLevel, GridArea, Property};
-use indexes::wisps::WispsGrid;
+use indexes::targets::{TargetGrid, TargetKinds};
 use logging::prelude::*;
 use persistence::{prelude::*, rusqlite};
 use session::{GameClock, TimeBound};
@@ -127,15 +127,15 @@ fn resolve_ripple_hits(
     mut commands: Commands,
     clock: Res<GameClock>,
     time: Res<Time>,
-    wisps_grid: Res<WispsGrid>,
+    target_grid: Res<TargetGrid>,
     ripples: Query<(Entity, &Ripple, &MovementSpeed, &Transform, Option<&EffectSourceOf>)>,
     wisps: Query<(&Transform, &MovementSpeed), With<Wisp>>,
     effect_targets: Query<&EffectTarget>,
 ) {
     for (ripple_entity, ripple, ripple_speed, ripple_transform, sourced_effects) in ripples.iter() {
-        let covered_area = GridArea::covering_circle(ripple_transform.translation.xy(), ripple.current_radius, AltitudeLevel::OnGround);
-        for coords in covered_area.iter_in_bounds(wisps_grid.bounds) {
-            for wisp in wisps_grid.wisps_in_cell(coords) {
+        let covered_area = GridArea::covering_circle(ripple_transform.translation.xy(), ripple.current_radius, AltitudeLevel::AllEncompassing);
+        for position in covered_area.positions() {
+            for wisp in target_grid.entities_at(position, TargetKinds::WISP) {
                 if already_hit_this_target(sourced_effects, wisp, &effect_targets) { continue; }
                 let Ok((wisp_transform, wisp_speed)) = wisps.get(wisp) else { continue; };
                 let distance = wisp_transform.translation.xy().distance(ripple_transform.translation.xy());

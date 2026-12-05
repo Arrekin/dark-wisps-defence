@@ -2171,7 +2171,8 @@ dependencies = [
  "alteration",
  "bevy",
  "game_core",
- "grids",
+ "indexes",
+ "targeting",
  "weaponry",
 ]
 
@@ -2197,6 +2198,7 @@ dependencies = [
  "session",
  "shards",
  "states",
+ "targeting",
  "units",
  "viewport",
  "visuals",
@@ -2634,6 +2636,7 @@ dependencies = [
  "session_internal",
  "shards_internal",
  "states",
+ "targeting_internal",
  "units_internal",
  "viewport",
  "visuals_internal",
@@ -6172,6 +6175,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "55937e1799185b12863d447f42597ed69d9928686b8d88a1df17376a097d8369"
 
 [[package]]
+name = "targeting"
+version = "0.2.0"
+dependencies = [
+ "bevy",
+ "game_core",
+ "indexes",
+]
+
+[[package]]
+name = "targeting_internal"
+version = "0.2.0"
+dependencies = [
+ "alteration",
+ "bevy",
+ "game_core",
+ "indexes",
+ "states",
+ "targeting",
+]
+
+[[package]]
 name = "thiserror"
 version = "1.0.69"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6984,6 +7008,7 @@ dependencies = [
  "session",
  "states",
  "strum",
+ "targeting",
  "visuals",
  "weaponry",
  "wisps",
@@ -7673,6 +7698,7 @@ dependencies = [
  "grids",
  "nanorand",
  "strum",
+ "targeting",
 ]
 
 [[package]]

@@ -19,6 +19,7 @@ use overlays::{
 use persistence::{prelude::*, rusqlite};
 use resources::prelude::Stock;
 use states::AdminMode;
+use targeting::prelude::TargetLock;
 use wisps::prelude::Wisp;
 
 /// Attaches a building image to a UI node or world entity.
@@ -222,9 +223,19 @@ pub(crate) fn on_technical_state_changed_recompute_operational(
     }
 }
 
-/// All activities related to aiming and targeting.
+/// Turns tower turrets toward their [`TargetLock`] and syncs the turret sprites. Runs after
+/// targeting.
 #[derive(SystemSet, Clone, Copy, Eq, PartialEq, Hash, Debug)]
-pub(crate) struct TowerAimingSystems;
+pub(crate) struct TowerAimSystems;
+
+/// Turns the tower's [`TowerTopRotation`] toward its locked entity at `TurnSpeed`.
+#[derive(Component, Default)]
+#[require(TargetLock)]
+pub(crate) struct SmoothTurret;
+
+/// Freezes a [`SmoothTurret`] without changing its [`TargetLock`].
+#[derive(Component, Default)]
+pub(crate) struct TurretHold;
 
 /// Target-leading helper for lobbed projectiles.
 #[derive(SystemParam)]
@@ -265,13 +276,13 @@ pub(crate) struct TowerTopRotation {
     pub current_angle: f32,
 }
 impl TowerTopRotation {
+    /// Angle within which the top counts as facing a direction, in radians.
+    const FACING_TOLERANCE: f32 = std::f32::consts::PI / 72.;
+
     /// Signed shortest rotation from the current facing to `direction`, in radians.
     pub fn angle_to(&self, direction: Vec2) -> f32 {
         angle_difference(direction.to_angle(), self.current_angle)
     }
-    /// Angle within which the top counts as facing a direction, in radians.
-    const FACING_TOLERANCE: f32 = std::f32::consts::PI / 72.;
-
     /// Whether the top faces `direction` within [`Self::FACING_TOLERANCE`].
     pub fn is_facing(&self, direction: Vec2) -> bool {
         self.angle_to(direction).abs() <= Self::FACING_TOLERANCE

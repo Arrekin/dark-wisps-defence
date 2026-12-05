@@ -93,11 +93,12 @@ struct GpuFieldShape {
     _padding: u32,
 }
 
-/// Uploads the field table and any changed cell lists together to keep the GPU index consistent.
+/// Uploads the field table, and the cell lists on the first run and whenever their version differs
+/// from the last upload, together to keep the GPU index consistent.
 fn upload_gpu_field_index(
     mut shared_gpu: SharedGpuWriter,
     index: Res<FieldIndex>,
-    mut uploaded_cells_version: Local<GridVersion>,
+    mut uploaded_cells_version: Local<Option<GridVersion>>,
 ) {
     shared_gpu.write_with_capacity(SharedGpuBinding::FieldShapes, index.slots().iter().map(|slot| match slot {
         Some(field) => GpuFieldShape {
@@ -110,10 +111,9 @@ fn upload_gpu_field_index(
         None => GpuFieldShape::default(),
     }));
 
-    // A replacement index may reuse the previous version number; upload it regardless.
     let cells = index.cells();
-    if !index.is_added() && cells.version == *uploaded_cells_version { return; }
-    *uploaded_cells_version = cells.version;
+    if *uploaded_cells_version == Some(cells.version) { return; }
+    *uploaded_cells_version = Some(cells.version);
     let mut offsets = Vec::with_capacity(cells.grid.len() + 1);
     let mut entries = Vec::new();
     for cell in cells.grid.iter() {

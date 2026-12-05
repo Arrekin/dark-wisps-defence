@@ -375,6 +375,16 @@ impl ObstacleGrid {
     pub fn is_top(&self, position: GridPosition) -> bool {
         position == self.top_position(position.coords)
     }
+    /// True if `altitude` selects `position`'s layer at its cell: that layer for a terrain level,
+    /// the cell's top for `TopLevel`, every layer for `AllEncompassing`, none for `Airborne`.
+    pub fn matches_altitude(&self, position: GridPosition, altitude: AltitudeLevel) -> bool {
+        match altitude {
+            AltitudeLevel::Underground | AltitudeLevel::OnGround | AltitudeLevel::OnElevation => position.level == altitude,
+            AltitudeLevel::TopLevel => self.is_top(position),
+            AltitudeLevel::AllEncompassing => true,
+            AltitudeLevel::Airborne => false,
+        }
+    }
     /// The entity of `structure`, or `None` for `Empty`, `Solid` and `Excavation`.
     pub fn structure_entity(&self, structure: GridStructure) -> Option<Entity> {
         Some(match structure {

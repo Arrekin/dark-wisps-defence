@@ -13,6 +13,7 @@ game_core = { workspace = true }
 grids = { workspace = true }
 overlays = { workspace = true }
 indexes = { workspace = true }
+targeting = { workspace = true }
 alteration = { workspace = true }
 hud = { workspace = true }
 map_objects = { workspace = true }

@@ -1,28 +1,25 @@
 //! # Rocket
 //!
 //! Homing projectile fired by the Rocket Launcher. Tracks a target wisp while it remains at the
-//! top of its cell, retargeting to another top-level wisp if its target is lost or enters a
+//! top of its cell, retargeting to the nearest top-level wisp if its target is lost or enters a
 //! tunnel/underpass (or flying straight if none exist).
 //!
 //! Passing within `ROCKET_HIT_DISTANCE` of the target detonates a 1-step (3x3) blast via
 //! [`BlastHitManager`] at the target wisp's cell, spawning an explosion and damaging wisps in every
 //! hit cell.
 
-use bevy::{
-    ecs::query::QueryData,
-    prelude::*,
-    sprite::Anchor,
-};
+use bevy::{prelude::*, sprite::Anchor};
 
 use alteration::modifiers::prelude::AttackDamage;
 use game_core::{
     math::angle_difference,
-    prelude::{DamageMessage, GridArea, GridCoords, Property},
+    prelude::{AltitudeLevel, DamageMessage, GridArea, GridCoords, Property},
 };
-use indexes::{prelude::ObstacleGrid, wisps::WispsGrid};
+use indexes::{prelude::ObstacleGrid, targets::TargetKinds};
 use logging::prelude::*;
 use persistence::{prelude::*, rusqlite};
 use states::prelude::{GameState, MapLoadingStage};
+use targeting::{Targetable, prelude::TargetQuery};
 use visuals::prelude::BuilderExplosion;
 use weaponry::prelude::*;
 use wisps::prelude::Wisp;
@@ -142,33 +139,25 @@ fn on_builder_add_spawn_rocket(
         ));
 }
 
-#[derive(QueryData)]
-struct RocketTargetWisp {
-    entity: Entity,
-    transform: &'static Transform,
-    area: &'static GridArea,
-}
-
 fn move_rockets(
     time: Res<Time>,
-    obstacle_grid: Res<ObstacleGrid>,
-    mut rockets: Query<(&mut Rocket, &mut Transform, &mut RocketTarget)>,
-    wisps: Query<RocketTargetWisp, (With<Wisp>, Without<Rocket>)>,
+    target_query: TargetQuery,
+    mut rockets: Query<(&mut Rocket, &mut Transform, &mut RocketTarget), Without<Targetable>>,
 ) {
     let travel = ROCKET_SPEED * time.delta_secs();
     let max_turn = ROCKET_TURN_SPEED * time.delta_secs();
-    let at_top = |wisp: &RocketTargetWispItem| obstacle_grid.is_top(wisp.area.origin);
-    let mut wisps_iter = wisps.iter();
     for (mut rocket, mut transform, mut target) in rockets.iter_mut() {
+        let position = transform.translation.xy();
         // Retarget if the current target is despawned or no longer at the top of its cell.
-        let target_wisp = target.0.and_then(|wisp| wisps.get(wisp).ok()).filter(at_top).or_else(|| {
-            let next_wisp = wisps_iter.find(at_top);
-            target.0 = next_wisp.as_ref().map(|wisp| wisp.entity);
-            next_wisp
+        let held = target.0.and_then(|wisp| target_query.get(wisp, position, TargetKinds::WISP, AltitudeLevel::TopLevel));
+        let candidate = held.or_else(|| {
+            target_query.all(position, TargetKinds::WISP, AltitudeLevel::TopLevel)
+                .min_by(|first, second| first.distance.total_cmp(&second.distance))
         });
+        target.0 = candidate.map(|candidate| candidate.entity);
 
-        if let Some(wisp) = target_wisp {
-            let angle_delta = angle_difference((wisp.transform.translation.xy() - transform.translation.xy()).to_angle(), rocket.heading);
+        if let Some(candidate) = candidate {
+            let angle_delta = angle_difference((candidate.world_position - position).to_angle(), rocket.heading);
             rocket.heading += angle_delta.clamp(-max_turn, max_turn);
         }
 
@@ -182,19 +171,19 @@ fn resolve_rocket_hits(
     mut commands: Commands,
     mut damage_messages: MessageWriter<DamageMessage>,
     time: Res<Time>,
-    wisps_grid: Res<WispsGrid>,
+    obstacle_grid: Res<ObstacleGrid>,
     blast_hit_manager: BlastHitManager,
     rockets: Query<(Entity, &Rocket, &Transform, &RocketTarget, &AttackDamage)>,
     wisps: Query<(&Transform, &GridArea), With<Wisp>>,
 ) {
     let travel = ROCKET_SPEED * time.delta_secs();
     for (entity, rocket, rocket_transform, target, attack_damage) in rockets.iter() {
-        if !wisps_grid.bounds.contains(GridCoords::from_transform(rocket_transform)) {
+        if !obstacle_grid.bounds.contains(GridCoords::from_transform(rocket_transform)) {
             commands.entity(entity).despawn();
             continue;
         }
 
-        let Some(Ok((wisp_transform, wisp_area))) = target.0.map(|wisp| wisps.get(wisp)) else { continue; };
+        let Some((wisp_transform, wisp_area)) = target.0.and_then(|wisp| wisps.get(wisp).ok()) else { continue; };
         let direction = Vec2::from_angle(rocket.heading);
         let start = rocket_transform.translation.xy() - direction * travel;
         let offset = wisp_transform.translation.xy() - start;
@@ -205,7 +194,7 @@ fn resolve_rocket_hits(
         let Some(blast) = blast_hit_manager.go_off(wisp_area.origin.coords, BLAST_REACH) else { continue; };
         for hit in blast.hits() {
             commands.spawn(BuilderExplosion(hit.position));
-            for &wisp in hit.wisps {
+            for wisp in hit.wisps() {
                 damage_messages.write(DamageMessage { target: wisp, amount: attack_damage.get() });
             }
         }
