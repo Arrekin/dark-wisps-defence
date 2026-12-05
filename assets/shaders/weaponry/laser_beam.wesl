@@ -1,5 +1,6 @@
 import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
-import package::shaders::common::clock::{ClockInstant, game_time, game_time_since};
+import bevy_sprite_render::mesh2d::view_bindings::globals;
+import package::shaders::common::clock::{ClockInstant, game_time_since};
 import package::shaders::common::core::PI;
 import package::shaders::common::hash::{hash_mix, hash_unit};
 import package::shaders::common::noise::noise_2d;
@@ -9,7 +10,8 @@ import package::shaders::common::noise::noise_2d;
 // tower. The barrel tip glows while firing and cools after.
 //
 // Coordinates are in world units along the beam (`s`, 0 at the muzzle, `length` at the target) and
-// across it (`u`). `LIGHT_COLOR` sets the light's colour; the core leans to it by `CORE_TINT`.
+// across it (`u`). The firing envelope runs on the game clock; flow, flicker, plume and sparks run
+// on `globals.time` so a held beam stays alive while the game is paused. `LIGHT_COLOR` sets the light's colour; the core leans to it by `CORE_TINT`.
 // Additive output.
 
 // Mirrors `LaserBeamLight` in weaponry_internal/src/laser_beam.rs.
@@ -67,7 +69,7 @@ struct Firing {
     level: f32,  // beam brightness, with the snap
     on: f32,     // 1 while firing, 0 from the instant firing stops
     heat: f32,   // barrel tip heat
-    start: f32,  // game time when firing started
+    fired: f32,  // game seconds since firing started
 };
 
 fn firing_state(beam: Instance) -> Firing {
@@ -79,7 +81,7 @@ fn firing_state(beam: Instance) -> Firing {
     let fired = since_engaged - select(since_released, 0.0, firing);
     let heat_peak = clamp(fired / HEAT_UP, 0.0, 1.0);
     let heat = select(heat_peak * exp(-since_released / COOL), heat_peak, firing);
-    return Firing(level, on, heat, game_time() - since_engaged);
+    return Firing(level, on, heat, since_engaged);
 }
 
 // Fades to zero before the quad's edges so nothing is clipped.
@@ -92,7 +94,7 @@ fn edge_window(beam: Instance, s: f32, u: f32) -> f32 {
 fn look(mesh: VertexOutput, beam: Instance) -> vec4<f32> {
     let s = mesh.uv.x * (beam.length + 2.0 * beam.pad) - beam.pad;
     let u = (0.5 - mesh.uv.y) * 2.0 * beam.half_width;
-    let time = game_time();
+    let time = globals.time;
     let state = firing_state(beam);
     let ax = abs(u);
     let along = smoothstep(-1.0, 1.0, s) * (1.0 - smoothstep(beam.length - 1.0, beam.length + 1.0, s));
@@ -117,14 +119,13 @@ fn look(mesh: VertexOutput, beam: Instance) -> vec4<f32> {
     let plume_color = mix(vec3<f32>(1.0, 0.95, 0.85), LIGHT_COLOR, clamp(plume_r, 0.0, 1.0));
     color += plume_color * exp(-plume_r * plume_r) * (0.3 + plume_noise) * PLUME_GAIN * state.level;
 
-    // Sparks thrown back off the target, within a cone around the reflected beam. Only sparks born
-    // since firing started draw, and they vanish on release.
+    // Sparks thrown back off the target, within a cone around the reflected beam. Only sparks no
+    // older than the firing draw, and they vanish on release.
     if (r < SPARK_SPEED * SPARK_LIFE * 1.5 + 4.0) {
         for (var i = 0; i < SPARK_COUNT; i++) {
             let offset = random(u32(i), 23u);
             let beat = time / SPARK_LIFE + offset;
             let life = fract(beat);
-            let born = (floor(beat) - offset) * SPARK_LIFE;
             let id = u32(i) * 7919u + u32(floor(beat)) * 104729u;
             let angle = PI + (random(id, 29u) - 0.5) * 2.0 * SPARK_SPREAD;
             let speed = SPARK_SPEED * (0.5 + random(id, 31u));
@@ -135,7 +136,7 @@ fn look(mesh: VertexOutput, beam: Instance) -> vec4<f32> {
             let segment = head - tail;
             let t = clamp(dot(to_contact - tail, segment) / max(dot(segment, segment), 1e-4), 0.0, 1.0);
             let d = length(to_contact - tail - segment * t);
-            let alive = select(0.0, 1.0, born >= state.start) * state.on;
+            let alive = select(0.0, 1.0, life * SPARK_LIFE <= state.fired) * state.on;
             color += mix(vec3<f32>(1.0), LIGHT_COLOR, life) * exp(-d * d / 0.5) * (1.0 - life) * SPARK_GAIN * alive;
         }
     }
