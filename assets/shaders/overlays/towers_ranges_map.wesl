@@ -8,16 +8,16 @@ import package::shaders::grids::obstacles::top_level_at;
 // Each canvas draws one floor: only the cells whose top floor is its `altitude_index`. Coverage
 // and outlines are decided per cell regardless of level, so a level change draws no outline.
 //
-// Cell ranges draw dashed borders where neighbouring coverage signatures differ.
+// Cell and lane ranges draw dashed borders where neighbouring coverage signatures differ.
 // Circular ranges draw dashed arcs using the circle slots listed in each cell.
 // A separate uniform supplies the selected or previewed range. Its inner and outer boundaries
 // draw over a glow that fades toward the interior. Highlights also outline covered map borders.
 
 // Field order and types must match `TowerRangeCell` in overlays_internal/src/towers_range.rs.
 struct TowerRangeCell {
-    // XOR of the entity indexes of towers whose cell ranges cover this cell.
+    // XOR of the entity indexes of towers whose cell or lane ranges cover this cell.
     signature: u32,
-    // Number of cell ranges covering this cell.
+    // Number of cell and lane ranges covering this cell.
     cover_count: u32,
     // Offset of this cell's first entry in `circle_indexes`.
     circle_start: u32,
@@ -25,7 +25,7 @@ struct TowerRangeCell {
     circle_count: u32,
 }
 
-// Circular range data in world units. Free slots and cell ranges use zeroed entries.
+// Circular range data in world units. Free slots, cell ranges, and lane ranges use zeroed entries.
 // Field order and types must match `TowerRangeCircle` in overlays_internal/src/towers_range.rs.
 struct TowerRangeCircle {
     center: vec2<f32>,
@@ -42,6 +42,13 @@ struct TowerRangeCircle {
 const HIGHLIGHT_NONE: u32 = 0u;
 const HIGHLIGHT_CELLS: u32 = 1u;
 const HIGHLIGHT_CIRCLE: u32 = 2u;
+const HIGHLIGHT_LANES: u32 = 3u;
+
+// Bits of `TowerRangeHighlight::lane_sides`. Must match `EdgeSides::bits` in game_core/src/grid.rs.
+const SIDE_TOP: u32 = 1u;
+const SIDE_RIGHT: u32 = 2u;
+const SIDE_BOTTOM: u32 = 4u;
+const SIDE_LEFT: u32 = 8u;
 
 // Field order and types must match `TowerRangeHighlight` in overlays_internal/src/towers_range.rs.
 struct TowerRangeHighlight {
@@ -58,6 +65,8 @@ struct TowerRangeHighlight {
     min: f32,
     // Inclusive maximum distance in cells.
     max: f32,
+    // Bitmask of enabled lane sides (`SIDE_*`); 0 for non-lane ranges.
+    lane_sides: u32,
 }
 
 @group(2) @binding(3) var<uniform> highlight: TowerRangeHighlight;
@@ -81,7 +90,7 @@ const GLOW_COLOR: vec3<f32> = vec3<f32>(0.0, 1.0, 1.0); // Cyan
 const GLOW_EDGE_ALPHA: f32 = 0.12; // Just inside an edge
 const GLOW_BASE_ALPHA: f32 = 0.025; // Away from the edges
 const GLOW_FADE_CELLS: f32 = 1.5; // Distance over which the glow fades from edge to base
-// Search radius for cell range boundaries. Must cover `GLOW_FADE_CELLS`.
+// Search radius for cell and lane range boundaries. Must cover `GLOW_FADE_CELLS`.
 const GLOW_SEARCH_CELLS: i32 = 2;
 
 fn get_cell_data(uv: vec2<f32>) -> TowerRangeCell {
@@ -151,19 +160,34 @@ fn highlight_cell_distance(coords: vec2<i32>) -> i32 {
     return min(to_vertical_bar, to_horizontal_bar);
 }
 
-// Tests cell range coverage, treating cells outside the map as uncovered.
-// The caller must supply a highlight with cell range geometry.
+// Tests whether `coords` lies on an enabled lane of the highlight, ignoring distance limits.
+// Lanes extend outward from the middle of each enabled side; imprint cells are excluded.
+// Must match `AreaRange::lane_start` and `AreaRange::lane_of` in game_core/src/grid.rs.
+fn on_highlight_lane(coords: vec2<i32>) -> bool {
+    let bounds = select(highlight.size, vec2<i32>(2 * highlight.size.x + 1), highlight.is_plus == 1u);
+    let low = highlight.origin;
+    let high = highlight.origin + bounds - 1;
+    let middle = highlight.origin + bounds / 2;
+    return ((highlight.lane_sides & SIDE_TOP) != 0u && coords.x == middle.x && coords.y > high.y)
+        || ((highlight.lane_sides & SIDE_RIGHT) != 0u && coords.y == middle.y && coords.x > high.x)
+        || ((highlight.lane_sides & SIDE_BOTTOM) != 0u && coords.x == middle.x && coords.y < low.y)
+        || ((highlight.lane_sides & SIDE_LEFT) != 0u && coords.y == middle.y && coords.x < low.x);
+}
+
+// Tests coverage by a cell or lane range highlight, treating cells outside the map as uncovered.
+// Returns false for other kinds.
 fn highlight_covers_cell(coords: vec2<i32>) -> bool {
-    if !grid_contains(coords) {
+    let on_range = highlight.kind == HIGHLIGHT_CELLS || (highlight.kind == HIGHLIGHT_LANES && on_highlight_lane(coords));
+    if !on_range || !grid_contains(coords) {
         return false;
     }
     let distance = f32(highlight_cell_distance(coords));
     return highlight.min <= distance && distance <= highlight.max;
 }
 
-// Tests whether a cell range highlight covers `uv`. Returns false outside the map.
+// Tests whether a cell or lane range highlight covers `uv`. Returns false outside the map.
 fn highlight_covers(uv: vec2<f32>) -> bool {
-    return highlight.kind == HIGHLIGHT_CELLS && highlight_covers_cell(vec2<i32>(floor(uv * vec2<f32>(grid_bounds()))));
+    return highlight_covers_cell(vec2<i32>(floor(uv * vec2<f32>(grid_bounds()))));
 }
 
 // Tests the highlighted circle's ring outlines and any map border within its range.
@@ -183,8 +207,8 @@ fn on_highlight_circle_edge(cell_position: vec2<f32>, world_position: vec2<f32>)
 }
 
 // Distance to a highlighted boundary, in cells, including the map border.
-// Returns a negative value outside the highlight. For cell ranges, searches only far enough
-// to calculate the glow falloff. `covers_cell` indicates coverage by a cell range highlight.
+// Returns a negative value outside the highlight. For cell and lane ranges, searches only far enough
+// to calculate the glow falloff. `covers_cell` indicates coverage by a cell or lane range highlight.
 fn highlight_edge_distance(cell_position: vec2<f32>, covers_cell: bool) -> f32 {
     if highlight.kind == HIGHLIGHT_CIRCLE {
         let distance = length(cell_position * CELL_SIZE - highlight.center) / CELL_SIZE;
@@ -215,7 +239,7 @@ fn highlight_edge_distance(cell_position: vec2<f32>, covers_cell: bool) -> f32 {
 }
 
 // Highlight glow, transparent outside the range.
-// `covers_cell` indicates coverage by a cell range highlight.
+// `covers_cell` indicates coverage by a cell or lane range highlight.
 fn highlight_glow(cell_position: vec2<f32>, covers_cell: bool) -> vec4<f32> {
     let edge_distance = highlight_edge_distance(cell_position, covers_cell);
     if edge_distance < 0.0 {
@@ -267,7 +291,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
 
     var draw_highlight_any = false;
     var draw_signature_any = false;
-    // Cell range outlines draw from covered cells.
+    // Cell and lane range outlines draw from covered cells.
     if at_edge && (cell.cover_count > 0u || covers_cell) {
         let step_size = 1.0 / vec2<f32>(grid_bounds());
         let neighbor_step = vec2<f32>(select(-step_size.x, step_size.x, is_right_band), select(-step_size.y, step_size.y, is_top_band));

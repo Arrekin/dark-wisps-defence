@@ -1,8 +1,8 @@
 //! # Target Grid
 //!
-//! Spatial index of targetable entities by cell and terrain layer. Alongside the per-cell entity
-//! lists it keeps 8×8 chunk occupancy masks per [`TargetKind`] and layer, so range queries skip
-//! empty cells, and cells holding only other kinds, without reading them.
+//! Spatial index of targetable entities by cell and terrain layer. Alongside per-cell entity lists,
+//! it maintains 8×8 chunk occupancy bitmasks per [`TargetKind`] and layer so reach queries can skip
+//! empty cells and irrelevant target kinds with bitwise checks.
 
 use std::ops::Range;
 
@@ -15,14 +15,14 @@ use grids::{base::{BaseGrid, GridCell, GridStack}, chunks::{ChunkBitGrid, ChunkL
 
 use crate::reach::{Reach, ReachChunk};
 
-/// The kind of a targetable entity.
+/// Category of a targetable entity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, EnumCount, EnumIter)]
 pub enum TargetKind {
     Wisp,
     Building,
 }
 impl TargetKind {
-    /// Whether an entity of this kind can be listed in more than one cell.
+    /// Returns `true` if entities of this kind can occupy multiple cells.
     pub const fn can_span_cells(self) -> bool {
         matches!(self, Self::Building)
     }
@@ -32,7 +32,7 @@ impl TargetKind {
     }
 }
 
-/// A set of [`TargetKind`]s.
+/// Bitset of [`TargetKind`] values.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct TargetKinds(u8);
 impl TargetKinds {
@@ -58,12 +58,12 @@ impl From<TargetKind> for TargetKinds {
     }
 }
 
-/// A listed target found in a [`Reach`].
+/// Target found inside a [`Reach`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ReachedTarget {
     pub entity: Entity,
     pub kind: TargetKind,
-    /// Cell and layer the target is listed at.
+    /// Cell and terrain layer where the target was matched.
     pub position: GridPosition,
     /// See [`crate::reach::ReachCell::distance`].
     pub distance: f32,
@@ -71,10 +71,11 @@ pub struct ReachedTarget {
     pub edge: bool,
 }
 
-/// Targetable entities listed in every cell they cover, per terrain layer.
+/// Spatial index mapping each cell and terrain layer to the targetable entities occupying it.
 ///
-/// A cell's occupancy bit for a kind and layer is set exactly while that cell and layer list at
-/// least one entity of that kind. Entities live on the three terrain layers only.
+/// Multi-cell entities are indexed in every cell they cover. Entities only exist on the three
+/// terrain layers (`Underground`, `OnGround`, `OnElevation`), and each `(kind, layer)` occupancy
+/// bit is set whenever at least one entity of that kind is present in that cell and layer.
 #[derive(Resource, Default)]
 pub struct TargetGrid {
     cells: BaseGrid<GridStack<Vec<(Entity, TargetKind)>>, ()>,
@@ -94,13 +95,13 @@ impl TargetGrid {
         self.cells.bounds
     }
 
-    /// The chunk tiling that [`Self::layer_mask`] indices refer to.
+    /// Returns the chunk layout used to index [`Self::layer_mask`].
     pub fn layout(&self) -> ChunkLayout {
         self.occupancy[0][0].layout
     }
 
-    /// Lists `entity` in every cell of `area` at the area's level. Cells must be in bounds and the
-    /// level must be a terrain layer.
+    /// Inserts `entity` into every cell of `area` at `area.origin.level`. All cells must be in
+    /// bounds and the level must be a terrain layer.
     pub fn insert(&mut self, area: GridArea, entity: Entity, kind: TargetKind) {
         for position in area.positions() {
             self.cells[position].push((entity, kind));
@@ -108,8 +109,8 @@ impl TargetGrid {
         }
     }
 
-    /// Unlists `entity` from every cell of `area` at the area's level and returns its kind, or
-    /// `None` if no cell listed it. Ignores out-of-bounds cells and entries that are not listed.
+    /// Removes `entity` from every cell of `area` at `area.origin.level` and returns its kind, or
+    /// `None` if it was not present. Out-of-bounds and absent cells are ignored.
     pub fn remove(&mut self, area: GridArea, entity: Entity) -> Option<TargetKind> {
         area.positions().fold(None, |kind, position| self.remove_at(position, entity).or(kind))
     }
@@ -119,45 +120,47 @@ impl TargetGrid {
         self.relocate_area(GridArea::cell(from), GridArea::cell(to), entity);
     }
 
-    /// Moves `entity` from `from` to `to`. `to`'s cells must be in bounds.
+    /// Moves `entity` from `from` to `to`. All cells in `to` must be in bounds.
     pub fn relocate_area(&mut self, from: GridArea, to: GridArea, entity: Entity) {
         if from == to { return; }
         let Some(kind) = self.remove(from, entity) else { return; };
         self.insert(to, entity, kind);
     }
 
-    /// Entities of `kinds` listed at `position`, on the layers its level selects: one terrain
-    /// layer, `OnElevation` for `TopLevel`, all three for `AllEncompassing`, none for `Airborne`.
-    /// None outside the map.
+    /// Iterates `(entity, kind)` pairs matching `kinds` at `position` (empty if out of bounds).
+    ///
+    /// Layer selection depends on `position.level`: a single terrain layer (`TopLevel` maps to
+    /// `OnElevation` since this grid does not consult terrain), all three layers for
+    /// `AllEncompassing`, or none for `Airborne`.
     pub fn targets_at(&self, position: GridPosition, kinds: TargetKinds) -> impl Iterator<Item = (Entity, TargetKind)> {
         self.listed(position.coords, Self::layers(position.level), kinds)
     }
 
-    /// [`Self::targets_at`] without the kinds.
+    /// Like [`Self::targets_at`], yielding only entity IDs.
     pub fn entities_at(&self, position: GridPosition, kinds: TargetKinds) -> impl Iterator<Item = Entity> {
         self.targets_at(position, kinds).map(|(entity, _)| entity)
     }
 
-    /// Entities of `kinds` listed at `coords` on `lowest`'s terrain layer and every layer above it,
-    /// none outside the map.
+    /// Iterates entities of `kinds` at `coords` on `lowest` and every terrain layer above it
+    /// (empty if out of bounds).
     pub fn entities_from_level_upwards(&self, coords: GridCoords, lowest: AltitudeLevel, kinds: TargetKinds) -> impl Iterator<Item = Entity> {
         self.listed(coords, lowest.three_layer_index()..AltitudeLevel::THREE_LAYERS.len(), kinds).map(|(entity, _)| entity)
     }
 
-    /// Whether an entity of `kinds` is listed at `position`, on the layers its level selects as in
-    /// [`Self::targets_at`]. False outside the map.
+    /// Returns `true` if any entity of `kinds` exists at `position` (using [`Self::targets_at`]
+    /// layer rules).
     pub fn any_at(&self, position: GridPosition, kinds: TargetKinds) -> bool {
         self.targets_at(position, kinds).next().is_some()
     }
 
-    /// Occupancy of `chunk_index` on terrain `layer` for `kinds`: a bit is set where that cell and
-    /// layer list an entity of one of `kinds`. `layer` must be a terrain layer.
+    /// Returns the 64-bit occupancy mask for `chunk_index` on `layer`, combining all kinds in
+    /// `kinds`. `layer` must be a terrain layer.
     pub fn layer_mask(&self, chunk_index: usize, kinds: TargetKinds, layer: AltitudeLevel) -> u64 {
         kinds.iter().fold(0, |mask, kind| mask | self.occupancy[kind as usize].at(layer).chunk_mask(chunk_index))
     }
 
-    /// Targets of `kinds` in `reach`, chunk by chunk from the nearest chunk. An entity covering
-    /// several cells is yielded once, at the first of its cells walked.
+    /// Iterates targets of `kinds` inside `reach`, ordered chunk-by-chunk from the nearest chunk.
+    /// Multi-cell entities are deduplicated and yielded at the first reached cell encountered.
     pub fn in_reach<'a>(&'a self, reach: &'a Reach, kinds: TargetKinds) -> impl Iterator<Item = ReachedTarget> + 'a {
         let mut seen = SmallVec::<[Entity; 16]>::new();
         reach.chunks.iter()
@@ -170,9 +173,11 @@ impl TargetGrid {
             })
     }
 
-    /// Finds the nearest target of `kinds` in `reach` for which `accept` returns `Some`, and returns
-    /// that result. Ties go to the target walked first. `accept` is called only for targets nearer
-    /// than the best found so far.
+    /// Returns the `accept` result for the nearest target of `kinds` in `reach` that `accept`
+    /// accepts, breaking ties by iteration order.
+    ///
+    /// Stops once remaining chunks cannot improve on the current best distance, and only invokes
+    /// `accept` for candidates closer than the current best.
     pub fn nearest_in_reach<T>(&self, reach: &Reach, kinds: TargetKinds, mut accept: impl FnMut(ReachedTarget) -> Option<T>) -> Option<T> {
         let mut nearest = None;
         let mut nearest_distance = f32::INFINITY;
@@ -188,14 +193,14 @@ impl TargetGrid {
         nearest
     }
 
-    /// Whether any target of `kinds` is listed in a cell `reach` reaches, edge cells included.
+    /// Returns `true` if any target of `kinds` occupies any cell in `reach` (including edge cells).
     pub fn any_in_reach(&self, reach: &Reach, kinds: TargetKinds) -> bool {
         reach.chunks.iter().any(|chunk| {
             AltitudeLevel::THREE_LAYERS.into_iter().any(|layer| chunk.masks.at(layer) & self.layer_mask(chunk.chunk_index, kinds, layer) != 0)
         })
     }
 
-    /// Indices of the terrain layers `altitude` selects.
+    /// Maps `altitude` to the corresponding terrain layer index range.
     fn layers(altitude: AltitudeLevel) -> Range<usize> {
         match altitude {
             AltitudeLevel::Underground | AltitudeLevel::OnGround | AltitudeLevel::OnElevation | AltitudeLevel::TopLevel => {
@@ -207,15 +212,15 @@ impl TargetGrid {
         }
     }
 
-    /// Entities of `kinds` listed at `coords` on the terrain layers with indices in `layers`, none
-    /// outside the map.
+    /// Iterates matching `(entity, kind)` pairs at `coords` across the given terrain layer indices.
     fn listed(&self, coords: GridCoords, layers: Range<usize>, kinds: TargetKinds) -> impl Iterator<Item = (Entity, TargetKind)> {
         self.cells.get(coords).into_iter()
             .flat_map(move |cell| cell[layers.clone()].iter())
             .flat_map(move |listed| listed.iter().copied().filter(move |&(_, kind)| kinds.contains(kind)))
     }
 
-    /// Unlists `entity` at `position` and returns its kind, or `None` if out of bounds or not listed there.
+    /// Removes `entity` from `position`, clearing its occupancy bit if no other entity of the same
+    /// kind remains.
     fn remove_at(&mut self, position: GridPosition, entity: Entity) -> Option<TargetKind> {
         if !self.cells.bounds.contains(position.coords) { return None; }
         let listed = &mut self.cells[position];
@@ -227,7 +232,7 @@ impl TargetGrid {
         Some(kind)
     }
 
-    /// Targets of `kinds` in one chunk of `reach`, layer by layer.
+    /// Iterates targets of `kinds` inside a single [`ReachChunk`] across all terrain layers.
     fn in_reach_chunk<'a>(&'a self, reach: &'a Reach, chunk: &'a ReachChunk, kinds: TargetKinds) -> impl Iterator<Item = ReachedTarget> + 'a {
         let layout = self.layout();
         AltitudeLevel::THREE_LAYERS.into_iter().flat_map(move |layer| {
@@ -326,7 +331,7 @@ mod tests {
         assert_eq!(grid.layer_mask(chunk, TargetKinds::WISP, AltitudeLevel::OnGround), 0);
         assert_eq!(grid.layer_mask(chunk, TargetKinds::BUILDING, AltitudeLevel::OnGround), cell_bit);
 
-        // Removing an unlisted entity changes nothing.
+        // Removing an entity that is not present is a no-op.
         grid.remove(area, first);
         assert_eq!(grid.layer_mask(chunk, TargetKinds::BUILDING, AltitudeLevel::OnGround), cell_bit);
     }
@@ -385,7 +390,7 @@ mod tests {
         let obstacle_grid = ObstacleGrid::new_with_size(bounds);
         let mut reach = Reach::default();
         let range = AreaRange { range_type: RangeType::Cells, area: GridArea::cell(GridCoords::new(20, 15).at(AltitudeLevel::OnGround)), min: 0., max: 8. };
-        reach.rebuild(AltitudeLevel::OnGround, &obstacle_grid).fill_area_range(range).finish();
+        reach.rebuild(&obstacle_grid).fill_area_range(range, AltitudeLevel::OnGround).finish();
 
         let mut wisps: Vec<_> = grid.in_reach(&reach, TargetKinds::WISP).map(|target| (target.entity, target.distance)).collect();
         wisps.sort_by(|first, second| first.1.total_cmp(&second.1));

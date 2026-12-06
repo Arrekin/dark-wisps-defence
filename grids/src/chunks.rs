@@ -12,8 +12,7 @@ const LOCAL_COORD_MASK: usize = CHUNK_SIDE - 1;
 /// Tiling of a bounded grid into 8×8 chunks.
 ///
 /// Each chunk holds 64 cells in row-major order (`bit = local_y * 8 + local_x`). Maps whose
-/// dimensions are not multiples of 8 leave padding bits in the right and top chunks that no
-/// in-bounds cell maps to.
+/// dimensions are not multiples of 8 leave unused padding bits in the right- and top-edge chunks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ChunkLayout {
     pub bounds: Bounds,
@@ -44,7 +43,7 @@ impl ChunkLayout {
         self.bounds.contains(coords).then(|| self.locate(coords))
     }
 
-    /// Reconstructs the coordinates of `bit_index` (`0..64`) inside `chunk_index`.
+    /// Returns the grid coordinates of `bit_index` (`0..64`) inside `chunk_index`.
     pub fn coords(self, chunk_index: usize, bit_index: u32) -> GridCoords {
         let bit_index = bit_index as usize;
         self.chunk_origin(chunk_index).shifted(((bit_index & LOCAL_COORD_MASK) as i32, (bit_index >> CHUNK_SHIFT) as i32))
@@ -67,7 +66,7 @@ impl ChunkLayout {
         })
     }
 
-    /// Coordinates of the cell with the smallest `x` and `y` in `chunk_index`.
+    /// Returns the bottom-left cell coordinates of `chunk_index`.
     fn chunk_origin(self, chunk_index: usize) -> GridCoords {
         GridCoords::new(
             ((chunk_index % self.chunks_x) << CHUNK_SHIFT) as i32,
@@ -103,7 +102,7 @@ impl ChunkBitGrid {
         Self { chunks: vec![0; layout.chunk_count()], layout }
     }
 
-    /// The 64-bit mask for `chunk_index`.
+    /// Returns the 64-bit mask for `chunk_index`.
     pub fn chunk_mask(&self, chunk_index: usize) -> u64 { self.chunks[chunk_index] }
 
     /// Sets the bit for `coords`. Coordinates must be in bounds.

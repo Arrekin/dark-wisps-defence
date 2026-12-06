@@ -93,8 +93,8 @@ struct GpuFieldShape {
     _padding: u32,
 }
 
-/// Uploads the field table, and the cell lists on the first run and whenever their version differs
-/// from the last upload, together to keep the GPU index consistent.
+/// Uploads the field table every frame and re-uploads the cell lists whenever their version changes
+/// (including the initial upload), keeping both GPU buffers consistent.
 fn upload_gpu_field_index(
     mut shared_gpu: SharedGpuWriter,
     index: Res<FieldIndex>,

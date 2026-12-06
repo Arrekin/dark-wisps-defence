@@ -83,7 +83,7 @@ fn destroy_dead_buildings(
     }
 }
 
-fn rotate_tower_top(
+pub(crate) fn rotate_tower_top(
     towers: Query<(&TowerTopRotation, &TowerTop), (With<Tower>, Changed<TowerTopRotation>)>,
     mut tower_tops: Query<&mut Transform, With<TowerTopOf>>,
 ) {
@@ -93,7 +93,7 @@ fn rotate_tower_top(
     }
 }
 
-/// Turns each [`SmoothTurret`] not in [`TurretHold`] toward its locked entity.
+/// Rotates each active [`SmoothTurret`] (without [`TurretHold`]) toward its locked target.
 fn drive_smooth_turrets(
     time: Res<Time>,
     mut towers: Query<(&mut TowerTopRotation, &TurnSpeed, &TargetLock, &Transform), (With<SmoothTurret>, Without<TurretHold>)>,
@@ -111,7 +111,6 @@ fn drive_smooth_turrets(
     }
 }
 
-/// A tower that becomes operational resumes targeting.
 fn on_add_is_operational_resume_targeting(
     trigger: On<Add<IsOperational>>,
     mut commands: Commands,
@@ -121,7 +120,7 @@ fn on_add_is_operational_resume_targeting(
     commands.entity(trigger.entity).remove::<TargetingPaused>();
 }
 
-/// A tower that stops being operational pauses targeting and drops its lock.
+/// Pauses targeting and clears [`TargetLock`] when a tower stops being operational.
 fn on_remove_is_operational_pause_targeting(
     trigger: On<Remove<IsOperational>>,
     mut commands: Commands,

@@ -1,17 +1,15 @@
 //! # Targeting
 //!
-//! Shared targeting layer for towers, projectiles and effects: which entities are targetable,
-//! queries for targets in a seeker's reach or across the map, and the lock single-target seekers
-//! publish.
+//! Shared targeting components and queries for towers, projectiles, and effects.
 //!
 //! ## Architecture
-//! - [`Targetable`] entities are registered in `TargetGrid` on `Insert`/`Discard` by
-//!   `targeting_internal`. Moving domains update `TargetGrid` directly via `relocate` /
-//!   `relocate_area` in lockstep with `GridArea`.
-//! - [`TargetQuery`] pairs `TargetGrid` reach queries with entity world positions and validates
-//!   locks directly against `Reach` from ECS components.
-//! - [`AutoTarget`] is opt-in default single-target acquisition publishing [`TargetLock`]. Seekers
-//!   with bespoke rules omit it and call `TargetQuery` directly.
+//! - [`Targetable`] marks entities that can be targeted. `targeting_internal` indexes them in
+//!   `TargetGrid` on `Insert`/`Discard`; systems that move targetable entities update `TargetGrid`
+//!   via `relocate` or `relocate_area` alongside `GridArea`.
+//! - [`TargetQuery`] resolves targetable entities inside a [`Reach`] or across the map, pairing
+//!   `TargetGrid` lookups with world positions and range checks.
+//! - [`AutoTarget`] opts a seeker into automatic single-target locking via [`TargetLock`]. Seekers
+//!   with custom targeting rules omit [`AutoTarget`] and query [`TargetQuery`] directly.
 
 use bevy::prelude::*;
 
@@ -26,14 +24,14 @@ pub mod prelude {
     pub use super::{TargetLock, TargetQuery};
 }
 
-/// Systems choosing targets and writing [`TargetLock`].
+/// Systems that acquire targets and update [`TargetLock`].
 #[derive(SystemSet, Clone, Copy, Eq, PartialEq, Hash, Debug)]
 pub struct TargetingSystems;
 
-/// Marks an entity as targetable of this kind.
+/// Marks an entity as targetable and classifies its [`TargetKind`].
 ///
-/// `targeting_internal` inserts the entity into `TargetGrid` when inserted and removes it when
-/// discarded. Moving entities keep `TargetGrid` in step via `TargetGrid::relocate` or `relocate_area`.
+/// `targeting_internal` keeps `TargetGrid` synced on `Insert`/`Discard`. Moving entities must
+/// update `TargetGrid` via `relocate` or `relocate_area` when their `GridArea` changes.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 #[component(immutable)]
 pub struct Targetable(pub TargetKind);
@@ -42,10 +40,10 @@ impl Targetable {
     pub const BUILDING: Self = Self(TargetKind::Building);
 }
 
-/// What a single-target seeker is locked on. `None` means no lock.
+/// Current target locked by a single-target seeker.
 ///
-/// Immutable: writers insert a new value only when it differs, so `Insert<TargetLock>` observers
-/// hear every lock change and only those.
+/// Immutable so lock transitions can be observed via `Insert<TargetLock>`. Writers should use
+/// `insert_if_neq` to avoid spurious notifications when the lock has not changed.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[component(immutable)]
 pub enum TargetLock {
@@ -63,9 +61,11 @@ impl TargetLock {
     }
 }
 
-/// Opt-in default single-target acquisition: holds the current lock while the target stays in
-/// [`Reach`], otherwise locks on the nearest eligible target of `kinds`. Needs the seeker's attack
-/// range stats, which its reach is built from; seekers without them are not served.
+/// Opts a seeker into automatic single-target locking.
+///
+/// Holds the current [`TargetLock`] while that target remains in [`Reach`]; otherwise locks onto
+/// the nearest eligible target matching `kinds`. Requires the seeker's `AttackAreaRange`
+/// components to run.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 #[require(TargetLock, Reach)]
 pub struct AutoTarget {
@@ -75,6 +75,7 @@ impl AutoTarget {
     pub const WISPS: Self = Self { kinds: TargetKinds::WISP };
 }
 
-/// Pauses [`AutoTarget`] for the seeker without changing its [`TargetLock`].
+/// Suspends targeting for this seeker (both [`AutoTarget`] and custom targeting systems) without
+/// clearing its [`TargetLock`].
 #[derive(Component, Default)]
 pub struct TargetingPaused;

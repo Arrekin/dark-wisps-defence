@@ -108,7 +108,7 @@ fn apply_emitter_changes(
     }
 }
 
-/// Uploads the energy layer on the first run and whenever its version differs from the last upload.
+/// Uploads the energy layer on initial run and whenever its grid version changes.
 fn upload_gpu_emissions_energy(
     mut shared_gpu: SharedGpuWriter,
     emissions_grid: Res<EmissionsGrid>,

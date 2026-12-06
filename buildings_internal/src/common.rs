@@ -223,12 +223,11 @@ pub(crate) fn on_technical_state_changed_recompute_operational(
     }
 }
 
-/// Turns tower turrets toward their [`TargetLock`] and syncs the turret sprites. Runs after
-/// targeting.
+/// Rotates tower turrets and syncs their sprites. Runs after targeting.
 #[derive(SystemSet, Clone, Copy, Eq, PartialEq, Hash, Debug)]
 pub(crate) struct TowerAimSystems;
 
-/// Turns the tower's [`TowerTopRotation`] toward its locked entity at `TurnSpeed`.
+/// Rotates a tower's [`TowerTopRotation`] toward its locked entity at `TurnSpeed`.
 #[derive(Component, Default)]
 #[require(TargetLock)]
 pub(crate) struct SmoothTurret;

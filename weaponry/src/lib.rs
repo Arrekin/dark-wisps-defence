@@ -9,6 +9,7 @@ pub mod laser_beam;
 pub mod lob;
 pub mod napalm_bomb;
 pub mod ripple;
+pub mod sunlance_beam;
 
 pub mod prelude {
     pub use super::blaster_dart::{BlasterDart, BuilderBlasterDart};
@@ -21,4 +22,5 @@ pub mod prelude {
     pub use super::napalm_bomb::{BuilderNapalmBomb, NapalmBomb};
     pub use super::ripple::{BuilderRipple, Ripple};
     pub use super::rocket::{BuilderRocket, Rocket, RocketExhaust, RocketTarget};
+    pub use super::sunlance_beam::SunlanceBeam;
 }

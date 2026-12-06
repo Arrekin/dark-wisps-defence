@@ -132,7 +132,7 @@ pub(crate) struct BlastHit<'a> {
     target_grid: &'a TargetGrid,
 }
 impl<'a> BlastHit<'a> {
-    /// Wisps in the hit cell at the blast's level.
+    /// Iterates wisps in this hit cell at the blast's level.
     pub(crate) fn wisps(&self) -> impl Iterator<Item = Entity> + 'a {
         self.target_grid.entities_at(self.position, TargetKinds::WISP)
     }

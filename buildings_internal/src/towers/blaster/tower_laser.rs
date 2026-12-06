@@ -6,10 +6,10 @@
 //!
 //! ## Firing
 //!
-//! The beam locks onto the wisp named by the tower's `TargetLock` once the turret faces it. While
-//! locked, the turret keeps tracking the target but no longer needs to face it. The beam switches off
-//! when the `TargetLock` stops naming the beam's wisp: it died, left reach, or the tower lost
-//! `IsOperational`, which clears the lock.
+//! The beam locks onto the tower's `TargetLock` wisp once the turret faces it. While locked, the
+//! turret keeps tracking the wisp but does not need to stay aligned to maintain the beam. The beam
+//! switches off whenever `TargetLock` changes away from that wisp (target died, left reach, or the
+//! tower lost `IsOperational`).
 
 use bevy::prelude::*;
 
@@ -233,7 +233,7 @@ fn aim_laser_beams(
     }
 }
 
-/// Locks an idle beam onto the tower's locked wisp once the turret faces it.
+/// Locks an idle beam onto the tower's [`TargetLock`] wisp once the turret faces it.
 fn lock_laser_beams_on_targets(
     mut beams: Query<&mut LaserBeam>,
     towers: Query<(&Transform, &TowerTopRotation, &TargetLock, &GeneratedLaserBeam), (With<TowerLaser>, With<IsOperational>)>,
@@ -251,7 +251,7 @@ fn lock_laser_beams_on_targets(
     }
 }
 
-/// Switches the beam off once the tower's lock no longer names the wisp the beam is locked onto.
+/// Switches the beam off if the tower's [`TargetLock`] no longer matches the beam's current target.
 fn on_insert_target_lock_switch_off_laser_beam(
     trigger: On<Insert<TargetLock>>,
     mut beams: Query<&mut LaserBeam>,

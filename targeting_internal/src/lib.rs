@@ -1,7 +1,6 @@
 //! # Targeting Internal
 //!
-//! Registers and removes [`Targetable`] entities in [`TargetGrid`] on lifecycle transitions and
-//! runs [`AutoTarget`] acquisition.
+//! Keeps [`TargetGrid`] synced with [`Targetable`] entities and runs [`AutoTarget`] acquisition.
 
 use bevy::prelude::*;
 
@@ -40,8 +39,8 @@ fn on_discard_targetable_remove_from_target_grid(
     target_grid.remove(*area, trigger.entity);
 }
 
-/// Holds each auto-targeting seeker's lock while its target stays in reach, and otherwise locks on
-/// the nearest target. The seeker's attack range is the range its reach was built from.
+/// Updates [`TargetLock`] for active [`AutoTarget`] seekers: keeps the current lock while valid,
+/// otherwise locks onto the nearest target in reach.
 fn acquire_auto_targets(
     mut commands: Commands,
     target_query: TargetQuery,
@@ -83,7 +82,7 @@ mod tests {
     /// Spawns a seeker on the ground whose reach and attack range stats both come from `range`.
     fn spawn_seeker(app: &mut App, auto_target: AutoTarget, range: AreaRange) -> Entity {
         let mut reach = Reach::default();
-        reach.rebuild(AltitudeLevel::OnGround, app.world().resource::<ObstacleGrid>()).fill_area_range(range).finish();
+        reach.rebuild(app.world().resource::<ObstacleGrid>()).fill_area_range(range, AltitudeLevel::OnGround).finish();
         app.world_mut().spawn((
             auto_target,
             reach,
@@ -109,7 +108,7 @@ mod tests {
         let entity = spawn_target(app.world_mut(), TargetKind::Wisp, area, area.world_center());
         assert_eq!(app.world().resource::<TargetGrid>().targets_at(area.origin, TargetKinds::WISP).count(), 1);
 
-        // Replacing Targetable unlists the old kind and inserts the new one.
+        // Replacing Targetable removes the old kind and inserts the new one.
         app.world_mut().entity_mut(entity).insert(Targetable(TargetKind::Building));
         assert_eq!(app.world().resource::<TargetGrid>().targets_at(area.origin, TargetKinds::WISP).count(), 0);
         assert_eq!(app.world().resource::<TargetGrid>().targets_at(area.origin, TargetKinds::BUILDING).count(), 1);

@@ -65,7 +65,8 @@ These components use `#[component(immutable)]`, so updates insert replacements r
 mutating values in place. Systems that react to stat changes observe `On<Insert<Stat>>`.
 
 `AttackRangeType` selects how to measure attack distance: cardinal grid steps from the nearest
-imprint cell, or a circular radius from the area's world centre. `AttackAreaRange` queries
+imprint cell, a circular radius from the area's world centre, or cardinal grid steps along straight
+lanes extending from the middle of selected sides. `AttackAreaRange` queries
 the grid area, distance metric, and limits together to construct an `AreaRange`.
 
 ## Stat Calculation

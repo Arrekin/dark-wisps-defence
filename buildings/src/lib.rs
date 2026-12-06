@@ -8,7 +8,7 @@ use indexes::reach::AreaReach;
 use targeting::{AutoTarget, Targetable, TargetingPaused};
 use weaponry::lob::LobPreview;
 
-/// A tower. Its targeting stays paused until it becomes operational.
+/// Marker for tower buildings. Starts with [`TargetingPaused`] until the tower becomes operational.
 #[derive(Component, Default)]
 #[require(Building, MinAttackRange, MaxAttackRange, TargetingPaused)]
 pub struct Tower;
@@ -90,6 +90,11 @@ pub struct TowerInferno;
 #[require(Tower, BuildingType = BuildingType::Tower(TowerType::NapalmBattery), AttackSpeed, TowerShootingTimer, LobPreview, AreaReach::TOP_LEVEL, AutoTarget::WISPS)]
 pub struct TowerNapalmBattery;
 
+/// Fires a beam along one of the four cardinal lanes.
+#[derive(Component)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Sunlance), AttackSpeed, AttackDamage, TowerShootingTimer)]
+pub struct TowerSunlance;
+
 #[derive(Component, Clone, Default)]
 #[require(AttackSpeed)]
 pub struct TowerShootingTimer(pub Timer);
@@ -123,5 +128,6 @@ pub mod prelude {
         TowerNapalmBattery,
         TowerRocketLauncher,
         TowerShootingTimer,
+        TowerSunlance,
     };
 }

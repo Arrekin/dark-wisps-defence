@@ -183,7 +183,7 @@ fn load_tower_emitters(ctx: &mut LoadContext) -> LoadResult {
     })
 }
 
-/// Sends a ripple once the emitter is reloaded and a wisp is within its range.
+/// Spawns a ripple when the reload timer finishes and at least one wisp is in reach.
 fn shoot_targets(
     mut commands: Commands,
     target_query: TargetQuery,

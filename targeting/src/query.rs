@@ -10,21 +10,21 @@ use crate::Targetable;
 pub struct Candidate {
     pub entity: Entity,
     pub kind: TargetKind,
-    /// Cell and layer the candidate was matched at.
+    /// Cell and terrain layer where the target was matched.
     pub position: GridPosition,
     pub world_position: Vec2,
     /// Distance in cells: the reach cell's distance for reach queries, or straight-line distance
     /// from `origin` for [`TargetQuery::all`] and [`TargetQuery::get`].
     pub distance: f32,
-    /// Whether the matched cell lies on the reach's edge. Always `false` for [`TargetQuery::all`]
-    /// and [`TargetQuery::get`].
+    /// True if the matched cell lies on the reach boundary (always `false` for [`TargetQuery::all`]
+    /// and [`TargetQuery::get`]).
     pub edge: bool,
 }
 
-/// Queries targetable entities inside a [`Reach`] or across the map.
+/// Queries [`Targetable`] entities inside a [`Reach`] or anywhere on the map.
 ///
-/// Reads `GridArea` and `Transform` of every [`Targetable`]. A system using it that also writes
-/// `GridArea` or `Transform` must exclude targetables from that query.
+/// Reads `GridArea` and `Transform` on targetable entities. Systems that also mutate those
+/// components must add `Without<Targetable>` to their mutable queries to avoid ECS access conflicts.
 #[derive(SystemParam)]
 pub struct TargetQuery<'w, 's> {
     target_grid: Res<'w, TargetGrid>,
@@ -32,30 +32,32 @@ pub struct TargetQuery<'w, 's> {
     targetables: Query<'w, 's, (Entity, &'static Targetable, &'static GridArea, &'static Transform)>,
 }
 impl TargetQuery<'_, '_> {
-    /// Targets of `kinds` in `reach`, chunk by chunk from the nearest chunk.
+    /// Iterates targets of `kinds` in `reach`, ordered chunk-by-chunk from the nearest chunk.
+    ///
+    /// Does not filter circular edge cells against exact world bounds (call [`AreaRange::admits`] if needed).
     pub fn in_reach<'a>(&'a self, reach: &'a Reach, kinds: TargetKinds) -> impl Iterator<Item = Candidate> + 'a {
         self.target_grid.in_reach(reach, kinds).filter_map(|target| self.candidate(target))
     }
 
-    /// Nearest target of `kinds` in a cell of `reach`, which `range` built. In an edge cell of a
-    /// circular range, the circle must also contain the target's position.
+    /// Returns the nearest target of `kinds` in `reach`. For circular `range`s, targets in edge
+    /// cells are checked against the circle's exact world-space bounds.
     pub fn nearest_in_reach(&self, reach: &Reach, kinds: TargetKinds, range: &AreaRange) -> Option<Candidate> {
         self.target_grid.nearest_in_reach(reach, kinds, |target| {
             self.candidate(target).filter(|candidate| range.admits(candidate.world_position, candidate.edge))
         })
     }
 
-    /// Whether any target of `kinds` is in a cell of `reach`, which `range` built. In an edge cell
-    /// of a circular range, the circle must also contain the target's position.
+    /// Returns `true` if any target of `kinds` is in `reach`. For circular `range`s, targets in
+    /// edge cells are checked against the circle's exact world-space bounds.
     pub fn any_in_reach(&self, reach: &Reach, kinds: TargetKinds, range: &AreaRange) -> bool {
         match range.range_type {
-            RangeType::Cells => self.target_grid.any_in_reach(reach, kinds),
+            RangeType::Cells | RangeType::Lanes(_) => self.target_grid.any_in_reach(reach, kinds),
             RangeType::Circle => self.in_reach(reach, kinds).any(|candidate| range.admits(candidate.world_position, candidate.edge)),
         }
     }
 
-    /// Whether `entity` is a [`Targetable`] of `kinds` in a cell of `reach`, which `range` built.
-    /// In an edge cell of a circular range, the circle must also contain its position.
+    /// Returns `true` if `entity` is a [`Targetable`] of `kinds` inside `reach`. For circular
+    /// `range`s, edge-cell matches are checked against the circle's exact world-space bounds.
     pub fn is_target_in_reach(&self, reach: &Reach, entity: Entity, kinds: TargetKinds, range: &AreaRange) -> bool {
         let Ok((_, &Targetable(kind), &area, transform)) = self.targetables.get(entity) else { return false; };
         if !kinds.contains(kind) { return false; }
@@ -65,14 +67,14 @@ impl TargetQuery<'_, '_> {
         })
     }
 
-    /// Targets of `kinds` anywhere on the map matching `altitude`: one terrain layer, each cell's
-    /// top for `TopLevel`, all three for `AllEncompassing`, none for `Airborne`. Each entity is
-    /// yielded once with straight-line distance from `origin`.
+    /// Iterates all targets of `kinds` on the map whose position matches `altitude` (see
+    /// [`ObstacleGrid::matches_altitude`]). Yields each entity once with its straight-line distance
+    /// from `origin` in cells.
     pub fn all(&self, origin: Vec2, kinds: TargetKinds, altitude: AltitudeLevel) -> impl Iterator<Item = Candidate> + '_ {
         self.targetables.iter().filter_map(move |targetable| self.matching(targetable, origin, kinds, altitude))
     }
 
-    /// `entity` as in [`Self::all`], if it is a [`Targetable`] of `kinds` matching `altitude`.
+    /// Looks up a single `entity` using the same kind, altitude, and distance rules as [`Self::all`].
     pub fn get(&self, entity: Entity, origin: Vec2, kinds: TargetKinds, altitude: AltitudeLevel) -> Option<Candidate> {
         self.matching(self.targetables.get(entity).ok()?, origin, kinds, altitude)
     }

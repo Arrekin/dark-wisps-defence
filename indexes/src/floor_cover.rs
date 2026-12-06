@@ -84,7 +84,8 @@ impl FloorCoverGrid {
         self.get(coords).map_or(&[], |cell| cell.as_slice())
     }
 
-    /// Floor covers at `coords` on `lowest`'s floor and every floor above it, none outside the map.
+    /// Iterates floor cover entities at `coords` on `lowest` and every layer above it (empty if
+    /// out of bounds).
     pub fn entities_from_level_upwards(&self, coords: GridCoords, lowest: AltitudeLevel) -> impl Iterator<Item = Entity> + '_ {
         self.entries_at(coords).iter()
             .filter(move |entry| entry.level.three_layer_index() >= lowest.three_layer_index())

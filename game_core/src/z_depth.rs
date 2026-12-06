@@ -158,6 +158,7 @@ pub enum ZDepth {
     /// Wall tops and upper ramp halves, drawn above wisps.
     WallTop,
     GroundEffect,
+    SunlanceBeam,
     FireballGlow,
     FireballBlast,
     FlameJet,
@@ -188,7 +189,8 @@ impl ZDepth {
             | Self::OverlayEmissions
             | Self::DarkOre
             | Self::WallBottom
-            | Self::WallTop => DrawLevels::only(DrawLevel::OnGround),
+            | Self::WallTop
+            | Self::SunlanceBeam => DrawLevels::only(DrawLevel::OnGround),
             Self::FloorCover
             | Self::FloorDecal
             | Self::FireballScorch
@@ -259,6 +261,7 @@ impl ZDepth {
             | Self::WispElectric
             | Self::WallTop
             | Self::GroundEffect
+            | Self::SunlanceBeam
             | Self::FireballGlow
             | Self::FireballBlast
             | Self::FlameJet

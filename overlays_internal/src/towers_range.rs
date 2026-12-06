@@ -152,12 +152,12 @@ impl TowersRangeOverlay {
         }
     }
 
-    /// Summarizes cell range coverage and appends circle slots with an outline near this cell.
+    /// Summarizes cell and lane range coverage and appends circle slots with an outline near this cell.
     fn create_cell(index: &TowerRangeIndex, coords: GridCoords, circle_indexes: &mut Vec<u32>) -> TowerRangeCell {
         let mut cell = TowerRangeCell { circle_start: circle_indexes.len() as u32, ..default() };
         for indexed in index.ranges_reaching(coords) {
             match indexed.range.range_type {
-                RangeType::Cells => {
+                RangeType::Cells | RangeType::Lanes(_) => {
                     cell.signature ^= indexed.entity.index_u32();
                     cell.cover_count += 1;
                 }
@@ -250,9 +250,9 @@ fn refresh_display(
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable, Default)]
 struct TowerRangeCell {
-    /// XOR of the entity indexes of towers whose cell ranges cover this cell.
+    /// XOR of the entity indexes of towers whose cell or lane ranges cover this cell.
     signature: u32,
-    /// Number of cell ranges covering this cell.
+    /// Number of cell and lane ranges covering this cell.
     cover_count: u32,
     /// Offset of this cell's first entry in the circle indexes buffer.
     circle_start: u32,
@@ -260,7 +260,7 @@ struct TowerRangeCell {
     circle_count: u32,
 }
 
-/// Circular range data in world units. Free slots and cell ranges use zeroed entries.
+/// Circular range data in world units. Free slots, cell ranges, and lane ranges use zeroed entries.
 /// Field order and types must match `TowerRangeCircle` in `assets/shaders/overlays/towers_ranges_map.wesl`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable, Default)]
@@ -283,7 +283,7 @@ impl From<AreaRange> for TowerRangeCircle {
 /// Field order and types must match `TowerRangeHighlight` in `assets/shaders/overlays/towers_ranges_map.wesl`.
 #[derive(ShaderType, Clone, Copy, Debug, Default)]
 struct TowerRangeHighlight {
-    /// 0: no highlight, 1: cell range, 2: circle. Must match `HIGHLIGHT_*` in the shader.
+    /// 0: no highlight, 1: cell range, 2: circle, 3: lanes. Must match `HIGHLIGHT_*` in the shader.
     kind: u32,
     /// 1 for a plus imprint, 0 for a rectangle.
     is_plus: u32,
@@ -297,6 +297,8 @@ struct TowerRangeHighlight {
     min: f32,
     /// Inclusive maximum distance in cells.
     max: f32,
+    /// Bitmask of enabled lane sides (`EdgeSides::bits`); 0 for non-lane ranges.
+    lane_sides: u32,
 }
 impl From<AreaRange> for TowerRangeHighlight {
     fn from(range: AreaRange) -> Self {
@@ -305,13 +307,14 @@ impl From<AreaRange> for TowerRangeHighlight {
             GridImprint::Plus { extents } => (1, IVec2::splat(extents)),
         };
         Self {
-            kind: match range.range_type { RangeType::Cells => 1, RangeType::Circle => 2 },
+            kind: match range.range_type { RangeType::Cells => 1, RangeType::Circle => 2, RangeType::Lanes(_) => 3 },
             is_plus,
             origin: range.area.origin.coords.into(),
             size,
             center: range.area.world_center(),
             min: range.min,
             max: range.max,
+            lane_sides: range.lane_sides().bits() as u32,
         }
     }
 }

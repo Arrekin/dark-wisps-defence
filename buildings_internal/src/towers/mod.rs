@@ -17,6 +17,7 @@ impl Plugin for TowersPlugin {
                 blaster::tower_laser::TowerLaserPlugin,
                 cannon::tower_cannon::TowerCannonPlugin,
                 cannon::tower_blaze_mortar::TowerBlazeMortarPlugin,
+                cannon::tower_sunlance::TowerSunlancePlugin,
                 rocket_launcher::tower_rocket_launcher::TowerRocketLauncherPlugin,
                 rocket_launcher::tower_napalm_battery::TowerNapalmBatteryPlugin,
                 emitter::tower_emitter::TowerEmitterPlugin,

@@ -2,12 +2,12 @@
 //!
 //! Uses cell membership to narrow tower range queries to nearby candidates.
 //! Each cell lists the ranges that intersect it, as determined by [`AreaRange::reaches_cell`].
-//! Cell ranges cover whole cells; circular ranges can cover only part of a cell, so position queries
-//! also test the position against each candidate circle.
+//! Cell and lane ranges cover whole cells; circular ranges can cover only part of a cell, so position queries
+//! also test the position with [`AreaRange::contains`].
 
 use bevy::{platform::collections::HashMap, prelude::*};
 
-use game_core::prelude::{AreaRange, Bounds, GridArea, GridCoords, RangeType};
+use game_core::prelude::{AreaRange, Bounds, GridArea, GridCoords};
 use grids::{GridVersion, slot_index::{Slot, SlotIndex}};
 
 /// Index slot that stays stable across range updates. Removal frees it for reuse by another tower.
@@ -71,7 +71,7 @@ impl TowerRangeIndex {
     /// Ranges that contain `world_position`. Empty outside the map.
     pub fn ranges_containing(&self, world_position: Vec2) -> impl Iterator<Item = &IndexedTowerRange> {
         self.ranges_reaching(GridCoords::from_world_position(world_position))
-            .filter(move |indexed| indexed.range.range_type == RangeType::Cells || indexed.range.contains(world_position))
+            .filter(move |indexed| indexed.range.contains(world_position))
     }
 
     /// Indexes `range` for `tower`, replacing its previous range. Does nothing if the range is unchanged.

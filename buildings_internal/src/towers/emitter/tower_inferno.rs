@@ -196,7 +196,7 @@ fn load_tower_infernos(ctx: &mut LoadContext) -> LoadResult {
     })
 }
 
-/// Spawns a dome once the inferno is charged and a wisp is within its range.
+/// Spawns an `InfernoDome` when charged and at least one wisp is in reach.
 fn shoot_targets(
     mut commands: Commands,
     target_query: TargetQuery,

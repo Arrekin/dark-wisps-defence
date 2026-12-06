@@ -11,10 +11,10 @@
 //!
 //! ## Firing & Turret Hold
 //!
-//! Ignites when the turret faces the locked target within `IGNITE_ANGLE` and continues firing while
-//! within `CUTOFF_ANGLE`. If the target leaves `CUTOFF_ANGLE`, the lock clears, or the tower loses
-//! `IsOperational`, the stream is cut off (`Venting`). The turret holds (`TurretHold`) while the
-//! stream vents, so it does not rotate while in-flight fuel burns out; targeting keeps running.
+//! Ignites when the turret faces the locked target within `IGNITE_ANGLE` and keeps firing while
+//! within `CUTOFF_ANGLE`. When the target leaves `CUTOFF_ANGLE`, the lock clears, or the tower
+//! loses `IsOperational`, the stream cuts off (`Venting`) and the tower holds its turret
+//! (`TurretHold`) while in-flight fuel burns out. Targeting continues uninterrupted.
 
 use bevy::prelude::*;
 
@@ -270,7 +270,8 @@ fn update_flame_stream_firing(
     }
 }
 
-/// Holds the turret while its stream vents, so it does not rotate while in-flight fuel burns out.
+/// Applies [`TurretHold`] while the flame stream is venting so the turret stays still until
+/// in-flight fuel burns out.
 fn sync_flamethrower_turret_holds(
     mut commands: Commands,
     streams: Query<&FlameStream>,
@@ -298,7 +299,6 @@ fn on_add_is_operational_arm_flame_stream(
     stream.arm();
 }
 
-/// Disarms the stream when no longer operational.
 fn on_remove_is_operational_disarm_flame_stream(
     trigger: On<Remove<IsOperational>>,
     mut streams: Query<&mut FlameStream>,
