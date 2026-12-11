@@ -1,7 +1,8 @@
 use bevy::{platform::collections::HashMap, prelude::*};
 
-use alteration::{effects::ModifierContributions, modifiers::prelude::AttackRangeType};
+use alteration::{effects::ModifierContributions, modifiers::prelude::ModifierType};
 use game_core::prelude::{BuildingType, ContentId, GridImprint, Shard};
+use indexes::reach::{ReachRule, ReachShape, ReachSource};
 use resources::prelude::{ResourceAmount, ResourceType};
 use shards::prelude::ShardSocket;
 use states::prelude::MapLoadingStage;
@@ -213,8 +214,8 @@ pub struct BuildingInfo {
     pub name: String,
     pub description: String,
     pub grid_imprint: GridImprint,
-    /// Attack range distance metric, or `None` for buildings without an attack range.
-    pub attack_range: Option<AttackRangeType>,
+    /// Attack range shape and terrain rule, or `None` for buildings without an attack range.
+    pub attack_range: Option<AttackRangeInfo>,
     pub cost: Vec<ResourceAmount>,
     pub baseline: ModifierContributions,
     /// Default sockets with a `ContentId` unique within the building. Empty if it takes no shards.
@@ -231,6 +232,27 @@ impl BuildingInfo {
             custom_size: Some(self.grid_imprint.world_size()),
             ..default()
         }
+    }
+
+    /// Builds a [`ReachSource`] from this building's attack range config and baseline range
+    /// modifiers, or returns `None` if it has no attack range.
+    pub fn reach_source(&self) -> Option<ReachSource> {
+        let AttackRangeInfo { shape, rule } = self.attack_range?;
+        let baseline = |modifier| self.baseline.get(modifier).unwrap_or(0.);
+        Some(ReachSource::new(shape, baseline(ModifierType::MinAttackRange), baseline(ModifierType::MaxAttackRange), rule))
+    }
+}
+
+/// Static attack range geometry and terrain rule for a building type; range limits come from
+/// modifiers.
+#[derive(Clone, Copy)]
+pub struct AttackRangeInfo {
+    pub shape: ReachShape,
+    pub rule: ReachRule,
+}
+impl AttackRangeInfo {
+    pub fn new(shape: ReachShape, rule: ReachRule) -> Self {
+        Self { shape, rule }
     }
 }
 

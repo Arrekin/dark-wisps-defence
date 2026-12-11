@@ -1,7 +1,6 @@
 use bevy::{ecs::system::SystemParam, prelude::*};
 
 use almanach::prelude::Almanach;
-use alteration::modifiers::prelude::{AttackRangeType, ModifierType};
 use buildings::prelude::Tower;
 use game_core::{math::angle_difference, prelude::*};
 use grids::{
@@ -10,11 +9,11 @@ use grids::{
     prelude::GridPath,
 };
 use hud::prelude::FocusedMapObject;
-use indexes::{energy_supply::EnergySupply, prelude::{ObstacleCell, ObstacleGrid}};
+use indexes::{energy_supply::EnergySupply, prelude::{ObstacleCell, ObstacleGrid}, reach_index::{ReachKind, SkipIndexingReach}};
 use logging::prelude::*;
 use overlays::{
     energy_supply::{EnergySupplyOverlayConfig, EnergySupplyOverlaySecondaryMode},
-    towers_range::{TowersRangeOverlayConfig, TowersRangeOverlaySecondaryMode},
+    tower_range::ReachHighlight,
 };
 use persistence::{prelude::*, rusqlite};
 use resources::prelude::Stock;
@@ -51,16 +50,20 @@ pub(crate) fn on_object_face_request_draw_building(
 }
 
 /// Initializes [`GridArea`] on a building placement session at `trigger.origin` using the
-/// building's Almanach imprint.
+/// building's Almanach imprint. On a [`UiPlacementSession`], also attaches a highlighted baseline
+/// reach preview when the building has an attack range.
 pub(crate) fn on_begin_placing_set_up_building_placement_session(
     trigger: On<BeginPlacing>,
     mut commands: Commands,
     almanach: Res<Almanach>,
-    placement_objects: Query<&PlacementObject>,
+    placement_sessions: Query<(&PlacementObject, Has<UiPlacementSession>)>,
 ) {
-    let Ok(&PlacementObject(MapObject::Building(building_type))) = placement_objects.get(trigger.placement_session) else { return };
-    let imprint = almanach.get_building_info(building_type).grid_imprint;
-    commands.entity(trigger.placement_session).insert(GridArea::new(trigger.origin, imprint));
+    let Ok((&PlacementObject(MapObject::Building(building_type)), is_ui_placement_session)) = placement_sessions.get(trigger.placement_session) else { return };
+    let building_info = almanach.get_building_info(building_type);
+    commands.entity(trigger.placement_session).insert(GridArea::new(trigger.origin, building_info.grid_imprint));
+    if is_ui_placement_session && let Some(reach_source) = building_info.reach_source() {
+        commands.entity(trigger.placement_session).insert((reach_source, ReachKind::Tower, SkipIndexingReach, ReachHighlight));
+    }
 }
 
 /// Highlights energy suppliers covering the target area when placing a non-supplier consumer.
@@ -74,42 +77,20 @@ pub(crate) fn on_grid_placer_changed_highlight_area_suppliers(
     overlay_config.secondary_mode = Some(EnergySupplyOverlaySecondaryMode::HighlightAreaSuppliers { area });
 }
 
-/// Previews the baseline attack range on the tower range overlay when placing a building with an attack range.
-pub(crate) fn on_grid_placer_changed_highlight_attack_range(
-    _trigger: On<GridPlacerChanged>,
-    almanach: Res<Almanach>,
-    mut overlay_config: ResMut<TowersRangeOverlayConfig>,
-    ui_placement_session: Single<(&PlacementObject, &GridArea), With<UiPlacementSession>>,
-) {
-    let (&PlacementObject(MapObject::Building(building_type)), &area) = *ui_placement_session else { return };
-    let building_info = almanach.get_building_info(building_type);
-    let Some(AttackRangeType(range_type)) = building_info.attack_range else { return };
-    let range = AreaRange {
-        range_type,
-        area,
-        min: building_info.baseline.get(ModifierType::MinAttackRange).unwrap_or(0.),
-        max: building_info.baseline.get(ModifierType::MaxAttackRange).unwrap_or(0.),
-    };
-    overlay_config.secondary_mode = Some(TowersRangeOverlaySecondaryMode::HighlightRange { range });
-}
-
-/// Highlights a focused tower's range on the tower range overlay.
-pub(crate) fn on_insert_focused_map_object_highlight_tower_range(
-    trigger: On<Insert<FocusedMapObject>>,
-    mut overlay_config: ResMut<TowersRangeOverlayConfig>,
+pub(crate) fn on_add_focused_map_object_highlight_tower_reach(
+    trigger: On<Add<FocusedMapObject>>,
+    mut commands: Commands,
     towers: Query<(), With<Tower>>,
 ) {
     if !towers.contains(trigger.entity) { return; }
-    overlay_config.secondary_mode = Some(TowersRangeOverlaySecondaryMode::HighlightTower { tower: trigger.entity });
+    commands.entity(trigger.entity).insert(ReachHighlight);
 }
 
-pub(crate) fn on_remove_focused_map_object_clear_tower_range_highlight(
+pub(crate) fn on_remove_focused_map_object_clear_tower_reach_highlight(
     trigger: On<Remove<FocusedMapObject>>,
-    mut overlay_config: ResMut<TowersRangeOverlayConfig>,
-    towers: Query<(), With<Tower>>,
+    mut commands: Commands,
 ) {
-    if !towers.contains(trigger.entity) { return; }
-    overlay_config.secondary_mode = None;
+    commands.entity(trigger.entity).try_remove::<ReachHighlight>();
 }
 
 /// Shared ground, power, and cost checks for building placement.

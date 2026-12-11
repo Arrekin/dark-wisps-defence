@@ -9,12 +9,10 @@ bytemuck = { workspace = true }
 game_core = { workspace = true }
 grids = { workspace = true }
 indexes = { workspace = true }
-buildings = { workspace = true }
 alteration = { workspace = true }
 logging = { workspace = true }
 session = { workspace = true }
 states = { workspace = true }
-strum = { workspace = true }
 visuals = { workspace = true }
 
 [lints]

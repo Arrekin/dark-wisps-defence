@@ -5,7 +5,7 @@
 
 use bevy::prelude::*;
 
-use almanach::{BuildingInfo, prelude::*};
+use almanach::{AttackRangeInfo, BuildingInfo, prelude::*};
 use alteration::{
     effects::prelude::*,
     modifiers::prelude::*,
@@ -18,6 +18,7 @@ use fields::{
 use game_core::prelude::*;
 use grids::placement::{PlaceRequest, PlaceResult, PlacementObject, PlacementSession};
 use hud::prelude::{IndicatorDisplay, IndicatorType, Indicators};
+use indexes::reach::{ReachRule, ReachShape};
 use logging::prelude::*;
 use persistence::prelude::*;
 use resources::prelude::*;
@@ -60,7 +61,7 @@ impl BuilderTowerCrucible {
             sprite: asset_server.load("buildings/tower_field.png"),
             top_sprite: None,
             grid_imprint: GridImprint::Plus { extents: 1 },
-            attack_range: AttackRangeType(RangeType::Circle).into(),
+            attack_range: Some(AttackRangeInfo::new(ReachShape::Circle, ReachRule::ALL_ENCOMPASSING)),
             cost: vec![ResourceAmount::new(ResourceType::DarkOre, 500)],
             baseline: ModifierContributions::from([
                 (ModifierType::MaxIntegrityPoints, 100.),
@@ -96,7 +97,7 @@ impl BuilderTowerCrucible {
         let area = GridArea::new(builder.grid_position, building_info.grid_imprint);
         commands.entity(entity)
             .remove::<BuilderTowerCrucible>()
-            .insert_some(building_info.attack_range)
+            .insert_some(building_info.reach_source())
             .insert_some(builder.integrity_points)
             .insert_some(builder.disabled_by_player)
             .insert((
@@ -115,7 +116,7 @@ impl BuilderTowerCrucible {
                     IndicatorDisplay::default(),
                 ],
             ))
-            .observe(Self::on_insert_max_attack_range_resize_crucible_field)
+            .observe(Self::on_insert_attack_range_resize_crucible_field)
             .observe(on_technical_state_changed_recompute_operational)
             .observe(Self::on_add_is_operational_unfold_crucible_field)
             .observe(Self::on_remove_is_operational_fold_crucible_field);
@@ -126,24 +127,24 @@ impl BuilderTowerCrucible {
         commands.trigger(TechnicalStateChanged { entity, kind: TechnicalChange::JustSpawned });
     }
 
-    fn on_insert_max_attack_range_resize_crucible_field(
-        trigger: On<Insert<MaxAttackRange>>,
-        towers: Query<(&GeneratedField, &MaxAttackRange), With<IsOperational>>,
+    fn on_insert_attack_range_resize_crucible_field(
+        trigger: On<Insert<AttackRange>>,
+        towers: Query<(&GeneratedField, &AttackRange), With<IsOperational>>,
         mut fields: Query<&mut Field>,
     ) {
         let Ok((generated_field, attack_range)) = towers.get(trigger.entity) else { return; };
         let Ok(mut field) = fields.get_mut(generated_field.field()) else { return; };
-        field.target_radius = attack_range.in_world_units();
+        field.target_radius = attack_range.max_in_world_units();
     }
 
     fn on_add_is_operational_unfold_crucible_field(
         trigger: On<Add<IsOperational>>,
-        towers: Query<(&GeneratedField, &MaxAttackRange)>,
+        towers: Query<(&GeneratedField, &AttackRange)>,
         mut fields: Query<&mut Field>,
     ) {
         let Ok((generated_field, attack_range)) = towers.get(trigger.entity) else { return; };
         let Ok(mut field) = fields.get_mut(generated_field.field()) else { return; };
-        field.target_radius = attack_range.in_world_units();
+        field.target_radius = attack_range.max_in_world_units();
     }
 
     fn on_remove_is_operational_fold_crucible_field(

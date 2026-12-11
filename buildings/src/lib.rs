@@ -2,15 +2,15 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 
-use alteration::modifiers::prelude::{AttackDamage, AttackSpeed, MaxAttackRange, MaxIntegrityPoints, MinAttackRange, ModifierBank};
+use alteration::modifiers::prelude::{AttackDamage, AttackRange, AttackSpeed, MaxIntegrityPoints, ModifierBank};
 use game_core::prelude::{AutoGridSnap, BuildingType, DrawLevel, MapBound, TowerType, ZDepth};
-use indexes::reach::AreaReach;
+use indexes::reach_index::ReachKind;
 use targeting::{AutoTarget, Targetable, TargetingPaused};
 use weaponry::lob::LobPreview;
 
 /// Marker for tower buildings. Starts with [`TargetingPaused`] until the tower becomes operational.
 #[derive(Component, Default)]
-#[require(Building, MinAttackRange, MaxAttackRange, TargetingPaused)]
+#[require(Building, AttackRange, ReachKind::Tower, TargetingPaused)]
 pub struct Tower;
 
 #[derive(Component, Clone, Debug, Default)]
@@ -47,19 +47,19 @@ impl ExplorationCenter {
 }
 
 #[derive(Component)]
-#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Blaster), AttackSpeed, AttackDamage, TowerShootingTimer, AreaReach::TOP_LEVEL, AutoTarget::WISPS)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Blaster), AttackSpeed, AttackDamage, TowerShootingTimer, AutoTarget::WISPS)]
 pub struct TowerBlaster;
 
 #[derive(Component)]
-#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Cannon), AttackSpeed, AttackDamage, TowerShootingTimer, LobPreview, AreaReach::TOP_LEVEL, AutoTarget::WISPS)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Cannon), AttackSpeed, AttackDamage, TowerShootingTimer, LobPreview, AutoTarget::WISPS)]
 pub struct TowerCannon;
 
 #[derive(Component)]
-#[require(Tower, BuildingType = BuildingType::Tower(TowerType::RocketLauncher), AttackSpeed, AttackDamage, TowerShootingTimer, AreaReach::TOP_LEVEL, AutoTarget::WISPS)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::RocketLauncher), AttackSpeed, AttackDamage, TowerShootingTimer, AutoTarget::WISPS)]
 pub struct TowerRocketLauncher;
 
 #[derive(Component)]
-#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Emitter), AttackSpeed, AttackDamage, TowerShootingTimer, AreaReach::ALL_ENCOMPASSING)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Emitter), AttackSpeed, AttackDamage, TowerShootingTimer)]
 pub struct TowerEmitter;
 
 #[derive(Component)]
@@ -71,23 +71,23 @@ pub struct TowerField;
 pub struct TowerCrucible;
 
 #[derive(Component)]
-#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Flamethrower), AttackDamage, AreaReach::TOP_LEVEL, AutoTarget::WISPS)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Flamethrower), AttackDamage, AutoTarget::WISPS)]
 pub struct TowerFlamethrower;
 
 #[derive(Component)]
-#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Laser), AttackDamage, AreaReach::TOP_LEVEL, AutoTarget::WISPS)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Laser), AttackDamage, AutoTarget::WISPS)]
 pub struct TowerLaser;
 
 #[derive(Component)]
-#[require(Tower, BuildingType = BuildingType::Tower(TowerType::BlazeMortar), AttackSpeed, AttackDamage, TowerShootingTimer, LobPreview, AreaReach::TOP_LEVEL, AutoTarget::WISPS)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::BlazeMortar), AttackSpeed, AttackDamage, TowerShootingTimer, LobPreview, AutoTarget::WISPS)]
 pub struct TowerBlazeMortar;
 
 #[derive(Component)]
-#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Inferno), AttackSpeed, TowerShootingTimer, AreaReach::ALL_ENCOMPASSING)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Inferno), AttackSpeed, TowerShootingTimer)]
 pub struct TowerInferno;
 
 #[derive(Component)]
-#[require(Tower, BuildingType = BuildingType::Tower(TowerType::NapalmBattery), AttackSpeed, TowerShootingTimer, LobPreview, AreaReach::TOP_LEVEL, AutoTarget::WISPS)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::NapalmBattery), AttackSpeed, TowerShootingTimer, LobPreview, AutoTarget::WISPS)]
 pub struct TowerNapalmBattery;
 
 /// Fires a beam along one of the four cardinal lanes.

@@ -48,26 +48,17 @@ ModifierBank on a Wisp:
 
 Effect instances own their source and lifetime; `ModifierBank` caches their active contributions
 and computes the target's stats. When `ModifierContributions` is inserted on an effect instance, or
-discarded by removal or replacement, observers update the target's bank and insert the recalculated
-stat components.
+discarded by removal or replacement, observers update the target's bank and insert the stat
+components whose value changed.
 
 ### Derived Stat Components
 
-`ModifierBank` writes each computed stat to an immutable component on the target:
+`ModifierBank` writes each computed stat to an immutable component on the target, such as
+`AttackDamage` or `MovementSpeed`. Because these components are immutable, updates replace them
+and systems react via `On<Insert<Stat>>`.
 
-```text
-MaxIntegrityPoints(f32)         MovementSpeed(f32)     AttackSpeed(f32)
-AttackDamage(f32)               MinAttackRange(f32)    MaxAttackRange(f32)
-IncomingDamageMultiplier(f32)   EnergySupplyRange(f32) TurnSpeed(f32)
-```
-
-These components use `#[component(immutable)]`, so updates insert replacements rather than
-mutating values in place. Systems that react to stat changes observe `On<Insert<Stat>>`.
-
-`AttackRangeType` selects how to measure attack distance: cardinal grid steps from the nearest
-imprint cell, a circular radius from the area's world centre, or cardinal grid steps along straight
-lanes extending from the middle of selected sides. `AttackAreaRange` queries
-the grid area, distance metric, and limits together to construct an `AreaRange`.
+`AttackRange` stores only the min/max distance limits in cells; the range shape and terrain rules
+live in `ReachSource`.
 
 ## Stat Calculation
 
@@ -80,12 +71,10 @@ modifier's identity value (which is also the result when no effects contribute):
 | MovementSpeedSlowPercentage | Max | 0.0 | Strongest slow percentage (0–100) wins |
 | IncomingDamageMultiplier | Max | 1.0 | Largest multiplier wins |
 
-Most modifiers map 1:1 to the stat component of the same name. `MovementSpeed` combines two
-modifiers and clamps the result to `MIN_MOVEMENT_SPEED` so slowed entities never stop completely:
-
-```text
-MovementSpeed = max(MovementSpeedFlat × (1 − MovementSpeedSlowPercentage / 100), MIN_MOVEMENT_SPEED)
-```
+Most modifiers map 1:1 to the stat component of the same name. `AttackRange` combines
+`MinAttackRange` and `MaxAttackRange`. `MovementSpeed` reduces `MovementSpeedFlat` by
+`MovementSpeedSlowPercentage`, clamped above a minimum floor so slowed entities never stop
+completely.
 
 ## Baseline Effects
 
@@ -125,7 +114,7 @@ spawn effect instance with (EffectTarget, ModifierContributions, ...)
 **Effect expiring:**
 
 ```text
-expiry queue pops entry → despawn effect instance
+time runs out → despawn effect instance
   → On<Discard<ModifierContributions>> fires
   → observer removes contributions from ModifierBank and queues recalculated stat components
 ```

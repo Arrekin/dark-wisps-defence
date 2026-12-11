@@ -4,7 +4,6 @@
 
 use bevy::prelude::*;
 
-use alteration::modifiers::prelude::AttackAreaRange;
 use game_core::prelude::GridArea;
 use indexes::{reach::{Reach, ReachSyncSystems}, targets::TargetGrid};
 use states::prelude::GameState;
@@ -44,14 +43,13 @@ fn on_discard_targetable_remove_from_target_grid(
 fn acquire_auto_targets(
     mut commands: Commands,
     target_query: TargetQuery,
-    seekers: Query<(Entity, &AutoTarget, &Reach, &TargetLock, AttackAreaRange), Without<TargetingPaused>>,
+    seekers: Query<(Entity, &AutoTarget, &Reach, &TargetLock), Without<TargetingPaused>>,
 ) {
-    for (seeker, auto_target, reach, &lock, attack_range) in seekers.iter() {
-        let range = attack_range.area_range();
-        if let TargetLock::Entity(target) = lock && target_query.is_target_in_reach(reach, target, auto_target.kinds, &range) {
+    for (seeker, auto_target, reach, &lock) in seekers.iter() {
+        if let TargetLock::Entity(target) = lock && target_query.is_target_in_reach(reach, target, auto_target.kinds) {
             continue;
         }
-        let new_lock = target_query.nearest_in_reach(reach, auto_target.kinds, &range).map_or(TargetLock::None, |candidate| TargetLock::Entity(candidate.entity));
+        let new_lock = target_query.nearest_in_reach(reach, auto_target.kinds).map_or(TargetLock::None, |candidate| TargetLock::Entity(candidate.entity));
         commands.entity(seeker).insert_if_neq(new_lock);
     }
 }
@@ -60,9 +58,8 @@ fn acquire_auto_targets(
 mod tests {
     use bevy::ecs::system::RunSystemOnce;
 
-    use alteration::modifiers::prelude::{AttackRangeType, MaxAttackRange, MinAttackRange};
-    use game_core::prelude::{AltitudeLevel, AreaRange, Bounds, CELL_SIZE, GridCoords, GridImprint, Property, RangeType};
-    use indexes::{obstacles::ObstacleGrid, targets::{TargetKind, TargetKinds}};
+    use game_core::prelude::{AltitudeLevel, Bounds, CELL_SIZE, GridCoords, GridImprint};
+    use indexes::{obstacles::ObstacleGrid, reach::{ReachRule, ReachShape, ReachSource}, targets::{TargetKind, TargetKinds}};
 
     use super::*;
 
@@ -79,33 +76,31 @@ mod tests {
         app
     }
 
-    /// Spawns a seeker on the ground whose reach and attack range stats both come from `range`.
-    fn spawn_seeker(app: &mut App, auto_target: AutoTarget, range: AreaRange) -> Entity {
-        let mut reach = Reach::default();
-        reach.rebuild(app.world().resource::<ObstacleGrid>()).fill_area_range(range, AltitudeLevel::OnGround).finish();
-        app.world_mut().spawn((
-            auto_target,
-            reach,
-            range.area,
-            AttackRangeType(range.range_type),
-            MinAttackRange::new(range.min),
-            MaxAttackRange::new(range.max),
-        )).id()
+    fn ground_cell(x: i32, y: i32) -> GridArea {
+        GridArea::cell(GridCoords::new(x, y).at(AltitudeLevel::OnGround))
+    }
+
+    /// Spawns a seeker on the ground reaching `max` cells around `area`.
+    fn spawn_seeker(app: &mut App, auto_target: AutoTarget, shape: ReachShape, area: GridArea, max: f32) -> Entity {
+        let source = ReachSource::new(shape, 0., max, ReachRule::Level(AltitudeLevel::OnGround));
+        let reach = Reach::new(source, area, app.world().resource::<ObstacleGrid>());
+        app.world_mut().spawn((auto_target, reach)).id()
     }
 
     fn lock(app: &App, seeker: Entity) -> TargetLock {
         *app.world().get::<TargetLock>(seeker).expect("seeker has a lock")
     }
 
-    fn spawn_target(world: &mut World, kind: TargetKind, area: GridArea, world_position: Vec2) -> Entity {
-        world.spawn((Targetable(kind), area, Transform::from_translation(world_position.extend(0.)))).id()
+    /// Spawns a target at the world center of `area`.
+    fn spawn_target(world: &mut World, kind: TargetKind, area: GridArea) -> Entity {
+        world.spawn((Targetable(kind), area, Transform::from_translation(area.world_center().extend(0.)))).id()
     }
 
     #[test]
     fn targetable_observers_sync_insert_replace_and_despawn() {
         let mut app = test_app();
-        let area = GridArea::cell(GridCoords::new(5, 5).at(AltitudeLevel::OnGround));
-        let entity = spawn_target(app.world_mut(), TargetKind::Wisp, area, area.world_center());
+        let area = ground_cell(5, 5);
+        let entity = spawn_target(app.world_mut(), TargetKind::Wisp, area);
         assert_eq!(app.world().resource::<TargetGrid>().targets_at(area.origin, TargetKinds::WISP).count(), 1);
 
         // Replacing Targetable removes the old kind and inserts the new one.
@@ -121,18 +116,15 @@ mod tests {
     #[test]
     fn auto_target_keeps_sticky_lock_and_respects_pause() {
         let mut app = test_app();
-        let tower_area = GridArea::cell(GridCoords::new(20, 15).at(AltitudeLevel::OnGround));
-        let range = AreaRange { range_type: RangeType::Cells, area: tower_area, min: 0., max: 6. };
-        let seeker = spawn_seeker(&mut app, AutoTarget::WISPS, range);
+        let tower_area = ground_cell(20, 15);
+        let seeker = spawn_seeker(&mut app, AutoTarget::WISPS, ReachShape::Cells, tower_area, 6.);
 
-        let far_area = GridArea::cell(GridCoords::new(25, 15).at(AltitudeLevel::OnGround));
-        let far = spawn_target(app.world_mut(), TargetKind::Wisp, far_area, far_area.world_center());
+        let far = spawn_target(app.world_mut(), TargetKind::Wisp, ground_cell(25, 15));
         app.update();
         assert_eq!(lock(&app, seeker), TargetLock::Entity(far));
 
         // A nearer wisp enters reach, but the sticky lock holds on `far`.
-        let near_area = GridArea::cell(GridCoords::new(21, 15).at(AltitudeLevel::OnGround));
-        let near = spawn_target(app.world_mut(), TargetKind::Wisp, near_area, near_area.world_center());
+        let near = spawn_target(app.world_mut(), TargetKind::Wisp, ground_cell(21, 15));
         app.update();
         assert_eq!(lock(&app, seeker), TargetLock::Entity(far));
 
@@ -151,13 +143,12 @@ mod tests {
     #[test]
     fn cell_range_outer_ring_accepts_multi_cell_building_whose_center_is_past_max() {
         let mut app = test_app();
-        let tower_area = GridArea::cell(GridCoords::new(10, 10).at(AltitudeLevel::OnGround));
-        let range = AreaRange { range_type: RangeType::Cells, area: tower_area, min: 0., max: 3. };
-        let seeker = spawn_seeker(&mut app, AutoTarget { kinds: TargetKinds::BUILDING }, range);
+        let tower_area = ground_cell(10, 10);
+        let seeker = spawn_seeker(&mut app, AutoTarget { kinds: TargetKinds::BUILDING }, ReachShape::Cells, tower_area, 3.);
 
         // 3×3 building with left edge at x = 13 (distance 3, edge cell) and center at x = 14 (distance 4).
         let building_area = GridArea::new(GridCoords::new(13, 9).at(AltitudeLevel::OnGround), GridImprint::square(3));
-        let building = spawn_target(app.world_mut(), TargetKind::Building, building_area, building_area.world_center());
+        let building = spawn_target(app.world_mut(), TargetKind::Building, building_area);
         app.update();
         assert_eq!(lock(&app, seeker), TargetLock::Entity(building));
     }
@@ -165,14 +156,13 @@ mod tests {
     #[test]
     fn circle_range_checks_exact_position_on_edge_cells() {
         let mut app = test_app();
-        let tower_area = GridArea::cell(GridCoords::new(20, 15).at(AltitudeLevel::OnGround));
-        let range = AreaRange { range_type: RangeType::Circle, area: tower_area, min: 0., max: 4. };
-        let seeker = spawn_seeker(&mut app, AutoTarget::WISPS, range);
+        let tower_area = ground_cell(20, 15);
+        let seeker = spawn_seeker(&mut app, AutoTarget::WISPS, ReachShape::Circle, tower_area, 4.);
 
         // Cell (24, 15) is crossed by radius 4 (spans 3.5..4.5 cells from center).
-        let edge_area = GridArea::cell(GridCoords::new(24, 15).at(AltitudeLevel::OnGround));
         let outside_point = tower_area.world_center() + Vec2::new(4.25 * CELL_SIZE, 0.);
-        let wisp = spawn_target(app.world_mut(), TargetKind::Wisp, edge_area, outside_point);
+        let wisp = spawn_target(app.world_mut(), TargetKind::Wisp, ground_cell(24, 15));
+        app.world_mut().get_mut::<Transform>(wisp).unwrap().translation = outside_point.extend(0.);
         app.update();
         assert_eq!(lock(&app, seeker), TargetLock::None);
 
@@ -184,12 +174,31 @@ mod tests {
     }
 
     #[test]
+    fn circle_counts_a_building_with_any_cell_fully_inside() {
+        let mut app = test_app();
+        let tower_area = ground_cell(20, 15);
+        let seeker = spawn_seeker(&mut app, AutoTarget { kinds: TargetKinds::BUILDING }, ReachShape::Circle, tower_area, 3.9);
+
+        // A 3×3 building with its center 4 cells away, and cells both on the rim and inside it.
+        let building_area = GridArea::new(GridCoords::new(15, 14).at(AltitudeLevel::OnGround), GridImprint::square(3));
+        let building = spawn_target(app.world_mut(), TargetKind::Building, building_area);
+
+        let (any_in_reach, in_reach) = app.world_mut().run_system_once(move |query: TargetQuery, reaches: Query<&Reach>| {
+            let reach = reaches.get(seeker).expect("seeker has a reach");
+            let in_reach: Vec<_> = query.in_reach(reach, TargetKinds::BUILDING).map(|candidate| candidate.entity).collect();
+            (query.any_in_reach(reach, TargetKinds::BUILDING), in_reach)
+        }).unwrap();
+        assert!(any_in_reach);
+        assert_eq!(in_reach, [building], "yielded once, though its first reached cell is on the rim");
+    }
+
+    #[test]
     fn query_all_yields_multi_cell_entities_once_and_respects_altitude() {
         let mut app = test_app();
         let building_area = GridArea::new(GridCoords::new(5, 5).at(AltitudeLevel::OnGround), GridImprint::square(3));
-        let building = spawn_target(app.world_mut(), TargetKind::Building, building_area, building_area.world_center());
+        let building = spawn_target(app.world_mut(), TargetKind::Building, building_area);
         let underground_area = GridArea::cell(GridCoords::new(10, 10).at(AltitudeLevel::Underground));
-        let _underground = spawn_target(app.world_mut(), TargetKind::Wisp, underground_area, underground_area.world_center());
+        spawn_target(app.world_mut(), TargetKind::Wisp, underground_area);
 
         let found = app.world_mut().run_system_once(|query: TargetQuery| {
             query.all(Vec2::ZERO, TargetKinds::ALL, AltitudeLevel::TopLevel).map(|candidate| candidate.entity).collect::<Vec<_>>()

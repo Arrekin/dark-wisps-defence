@@ -7,7 +7,7 @@
 //!   `TargetGrid` on `Insert`/`Discard`; systems that move targetable entities update `TargetGrid`
 //!   via `relocate` or `relocate_area` alongside `GridArea`.
 //! - [`TargetQuery`] resolves targetable entities inside a [`Reach`] or across the map, pairing
-//!   `TargetGrid` lookups with world positions and range checks.
+//!   `TargetGrid` lookups with world positions and reach contours.
 //! - [`AutoTarget`] opts a seeker into automatic single-target locking via [`TargetLock`]. Seekers
 //!   with custom targeting rules omit [`AutoTarget`] and query [`TargetQuery`] directly.
 
@@ -64,8 +64,7 @@ impl TargetLock {
 /// Opts a seeker into automatic single-target locking.
 ///
 /// Holds the current [`TargetLock`] while that target remains in [`Reach`]; otherwise locks onto
-/// the nearest eligible target matching `kinds`. Requires the seeker's `AttackAreaRange`
-/// components to run.
+/// the nearest eligible target matching `kinds`.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 #[require(TargetLock, Reach)]
 pub struct AutoTarget {

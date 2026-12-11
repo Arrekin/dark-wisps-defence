@@ -5,7 +5,6 @@ edition.workspace = true
 
 [dependencies]
 bevy = { workspace = true }
-strum = { workspace = true }
 game_core = { workspace = true }
 serde = { workspace = true }
 

@@ -134,6 +134,7 @@ dependencies = [
  "alteration",
  "bevy",
  "game_core",
+ "indexes",
  "resources",
  "shards",
  "states",
@@ -3358,7 +3359,6 @@ dependencies = [
  "bevy",
  "game_core",
  "serde",
- "strum",
 ]
 
 [[package]]
@@ -3771,7 +3771,6 @@ version = "0.2.0"
 dependencies = [
  "alteration",
  "bevy",
- "buildings",
  "bytemuck",
  "game_core",
  "grids",
@@ -3779,7 +3778,6 @@ dependencies = [
  "logging",
  "session",
  "states",
- "strum",
  "visuals",
 ]
 
@@ -6187,7 +6185,6 @@ dependencies = [
 name = "targeting_internal"
 version = "0.2.0"
 dependencies = [
- "alteration",
  "bevy",
  "game_core",
  "indexes",

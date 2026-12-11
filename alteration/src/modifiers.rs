@@ -8,19 +8,19 @@
 //! - **Self-describing modifiers** — each modifier defines how it behaves, and the bank evaluates
 //!   the full modifier family to compute the final stat value.
 
-use bevy::{ecs::query::QueryData, prelude::*};
+use bevy::prelude::*;
 use smallvec::SmallVec;
 use strum::{AsRefStr, EnumString};
 
-use game_core::prelude::*;
+use game_core::prelude::{CELL_SIZE, IntegrityPoints, Property};
 
 use crate::effects::ModifierContributions;
 
 pub mod prelude {
     pub use super::{
-        AttackAreaRange, AttackDamage, AttackRangeType, AttackSpeed,
+        AttackDamage, AttackRange, AttackSpeed,
         EnergySupplyRange, IncomingDamageMultiplier,
-        MaxAttackRange, MaxIntegrityPoints, MinAttackRange, ModifierBank, ModifierType, MovementSpeed, TurnSpeed,
+        MaxIntegrityPoints, ModifierBank, ModifierType, MovementSpeed, TurnSpeed,
     };
 }
 
@@ -44,7 +44,7 @@ pub enum ModifierType {
     TurnSpeed,
 }
 
-#[derive(Component, Clone, Copy, Property)]
+#[derive(Component, Clone, Copy, PartialEq, Property)]
 #[component(immutable)]
 #[require(IntegrityPoints)]
 pub struct MaxIntegrityPoints(f32);
@@ -53,60 +53,39 @@ impl Default for MaxIntegrityPoints {
         Self::new(f32::MAX)
     }
 }
-#[derive(Component, Default, Clone, Copy, Property)]
+#[derive(Component, Default, Clone, Copy, PartialEq, Property)]
 #[component(immutable)]
 pub struct MovementSpeed(f32);
-#[derive(Component, Default, Clone, Copy, Property)]
+#[derive(Component, Default, Clone, Copy, PartialEq, Property)]
 #[component(immutable)]
 pub struct AttackSpeed(f32);
-#[derive(Component, Default, Clone, Copy, Property)]
+#[derive(Component, Default, Clone, Copy, PartialEq, Property)]
 #[component(immutable)]
 pub struct AttackDamage(f32);
-#[derive(Component, Default, Clone, Copy, Property)]
+/// Attack range limits in cells. A positive `min` excludes the inner region.
+#[derive(Component, Default, Clone, Copy, Debug, PartialEq)]
 #[component(immutable)]
-pub struct MinAttackRange(f32);
-#[derive(Component, Default, Clone, Copy, Property)]
-#[component(immutable)]
-pub struct MaxAttackRange(f32);
-impl MaxAttackRange {
-    pub fn in_world_units(&self) -> f32 {
-        self.get() * CELL_SIZE
+pub struct AttackRange {
+    pub min: f32,
+    pub max: f32,
+}
+impl AttackRange {
+    pub fn max_in_world_units(&self) -> f32 {
+        self.max * CELL_SIZE
     }
 }
-#[derive(Component, Default, Clone, Copy, Property)]
+#[derive(Component, Default, Clone, Copy, PartialEq, Property)]
 #[component(immutable)]
 pub struct EnergySupplyRange(f32);
-#[derive(Component, Clone, Copy, Property)]
+#[derive(Component, Clone, Copy, PartialEq, Property)]
 #[component(immutable)]
 pub struct IncomingDamageMultiplier(f32);
 impl Default for IncomingDamageMultiplier {
     fn default() -> Self { Self::new(1.0) }
 }
-#[derive(Component, Default, Clone, Copy, Property)]
+#[derive(Component, Default, Clone, Copy, PartialEq, Property)]
 #[component(immutable)]
 pub struct TurnSpeed(f32);
-
-////////////////////////
-//  ATTACK RANGE
-////////////////////////
-
-/// Distance metric for the entity's attack range.
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-#[component(immutable)]
-pub struct AttackRangeType(pub RangeType);
-/// Queries the grid area, distance metric, and limits needed to construct an [`AreaRange`].
-#[derive(QueryData)]
-pub struct AttackAreaRange {
-    pub area: &'static GridArea,
-    pub range_type: &'static AttackRangeType,
-    pub min_range: &'static MinAttackRange,
-    pub max_range: &'static MaxAttackRange,
-}
-impl AttackAreaRangeItem<'_, '_> {
-    pub fn area_range(&self) -> AreaRange {
-        AreaRange { range_type: self.range_type.0, area: *self.area, min: self.min_range.get(), max: self.max_range.get() }
-    }
-}
 
 ////////////////////////
 //  MODIFIER BANK
@@ -160,27 +139,33 @@ impl ModifierBank {
         }
     }
 
-    fn movement_speed(&self) -> f32 {
-        let flat = self.aggregate(ModifierType::MovementSpeedFlat);
-        let slow = self.aggregate(ModifierType::MovementSpeedSlowPercentage);
-        (flat * (1.0 - slow / 100.0)).max(MIN_MOVEMENT_SPEED)
+    fn attack_range(&self) -> AttackRange {
+        AttackRange {
+            min: self.aggregate(ModifierType::MinAttackRange),
+            max: self.aggregate(ModifierType::MaxAttackRange),
+        }
     }
 
-    /// Recomputes the stat component affected by `modifier` and inserts the updated value.
+    fn movement_speed(&self) -> MovementSpeed {
+        let flat = self.aggregate(ModifierType::MovementSpeedFlat);
+        let slow = self.aggregate(ModifierType::MovementSpeedSlowPercentage);
+        MovementSpeed::new((flat * (1.0 - slow / 100.0)).max(MIN_MOVEMENT_SPEED))
+    }
+
+    /// Recomputes the stat component affected by `modifier` and inserts it if its value changed.
     fn materialize(&self, modifier: ModifierType, entity_commands: &mut EntityCommands) {
         let value = || self.aggregate(modifier);
         match modifier {
-            ModifierType::AttackSpeed => entity_commands.insert(AttackSpeed::new(value())),
-            ModifierType::MinAttackRange => entity_commands.insert(MinAttackRange::new(value())),
-            ModifierType::MaxAttackRange => entity_commands.insert(MaxAttackRange::new(value())),
-            ModifierType::AttackDamage => entity_commands.insert(AttackDamage::new(value())),
-            ModifierType::MaxIntegrityPoints => entity_commands.insert(MaxIntegrityPoints::new(value())),
+            ModifierType::AttackSpeed => entity_commands.insert_if_neq(AttackSpeed::new(value())),
+            ModifierType::MinAttackRange | ModifierType::MaxAttackRange => entity_commands.insert_if_neq(self.attack_range()),
+            ModifierType::AttackDamage => entity_commands.insert_if_neq(AttackDamage::new(value())),
+            ModifierType::MaxIntegrityPoints => entity_commands.insert_if_neq(MaxIntegrityPoints::new(value())),
             ModifierType::MovementSpeedFlat | ModifierType::MovementSpeedSlowPercentage => {
-                entity_commands.insert(MovementSpeed::new(self.movement_speed()))
+                entity_commands.insert_if_neq(self.movement_speed())
             }
-            ModifierType::EnergySupplyRange => entity_commands.insert(EnergySupplyRange::new(value())),
-            ModifierType::IncomingDamageMultiplier => entity_commands.insert(IncomingDamageMultiplier::new(value())),
-            ModifierType::TurnSpeed => entity_commands.insert(TurnSpeed::new(value())),
+            ModifierType::EnergySupplyRange => entity_commands.insert_if_neq(EnergySupplyRange::new(value())),
+            ModifierType::IncomingDamageMultiplier => entity_commands.insert_if_neq(IncomingDamageMultiplier::new(value())),
+            ModifierType::TurnSpeed => entity_commands.insert_if_neq(TurnSpeed::new(value())),
         };
     }
 
@@ -193,6 +178,9 @@ impl ModifierBank {
     ) {
         for (modifier, value) in contributions.iter() {
             self.insert(effect_entity, modifier, value);
+        }
+        // Materialize after inserting all contributions so composite stats see the complete update.
+        for (modifier, _) in contributions.iter() {
             self.materialize(modifier, entity_commands);
         }
     }
@@ -206,6 +194,9 @@ impl ModifierBank {
     ) {
         for (modifier, _) in contributions.iter() {
             self.remove(effect_entity, modifier);
+        }
+        // Materialize after removing all contributions so composite stats see the complete update.
+        for (modifier, _) in contributions.iter() {
             self.materialize(modifier, entity_commands);
         }
     }

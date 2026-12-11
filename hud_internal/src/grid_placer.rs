@@ -18,7 +18,8 @@ use bevy::{
 
 use game_core::prelude::{Bounds, BuildingType, CELL_SIZE, DrawLevel, GridArea, GridCoords, GridPosition, MapObject, ObjectFaceRequest, TowerType, ZDepth};
 use grids::{ObstacleChangeSystems, placement::*};
-use overlays::{energy_supply::EnergySupplyOverlayConfig, towers_range::TowersRangeOverlayConfig};
+use indexes::reach::ReachSyncSystems;
+use overlays::energy_supply::EnergySupplyOverlayConfig;
 use states::prelude::UiInteraction;
 use viewport::MouseInfo;
 
@@ -34,7 +35,7 @@ impl Plugin for GridObjectPlacerPlugin {
                 handle_keyboard_input,
             ))
             .add_systems(Update, (
-                begin_placement.run_if(GridObjectPlacerRequest::is_requested).before(PlacementFeedbackSystems),
+                begin_placement.run_if(GridObjectPlacerRequest::is_requested).before(ReachSyncSystems).before(PlacementFeedbackSystems),
                 handle_placement_click.in_set(ObstacleChangeSystems).run_if(in_state(UiInteraction::PlaceGridObject)),
             ))
             .configure_sets(Update, PlacementFeedbackSystems.run_if(in_state(UiInteraction::PlaceGridObject)))
@@ -284,12 +285,11 @@ fn handle_placement_click(
 }
 
 /// Cleans up a session on [`StopPlacing`]: resets [`UiPlacementSession`] in place (despawning
-/// [`PlacementControls`] and clearing overlay secondary modes) and despawns standalone sessions.
+/// [`PlacementControls`] and clearing the energy supply overlay's secondary mode) and despawns standalone sessions.
 fn on_stop_placing_end_placement_session(
     trigger: On<StopPlacing>,
     mut commands: Commands,
     mut energy_supply_overlay_config: ResMut<EnergySupplyOverlayConfig>,
-    mut towers_range_overlay_config: ResMut<TowersRangeOverlayConfig>,
     placement_sessions: Query<Has<UiPlacementSession>, With<PlacementSession>>,
 ) {
     let placement_session = trigger.placement_session;
@@ -301,7 +301,6 @@ fn on_stop_placing_end_placement_session(
     commands.despawn_all::<With<PlacementControls>>();
     commands.entity(placement_session).retain::<(UiPlacementSession, PlacementSession, ChildOf)>();
     energy_supply_overlay_config.secondary_mode = None;
-    towers_range_overlay_config.secondary_mode = None;
 }
 
 /// Respawns [`GridPlacerGhost`] with the current imprint from [`UiPlacementSession`] and requests

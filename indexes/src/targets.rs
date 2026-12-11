@@ -67,8 +67,6 @@ pub struct ReachedTarget {
     pub position: GridPosition,
     /// See [`crate::reach::ReachCell::distance`].
     pub distance: f32,
-    /// See [`crate::reach::ReachCell::edge`].
-    pub edge: bool,
 }
 
 /// Spatial index mapping each cell and terrain layer to the targetable entities occupying it.
@@ -159,17 +157,23 @@ impl TargetGrid {
         kinds.iter().fold(0, |mask, kind| mask | self.occupancy[kind as usize].at(layer).chunk_mask(chunk_index))
     }
 
-    /// Iterates targets of `kinds` inside `reach`, ordered chunk-by-chunk from the nearest chunk.
-    /// Multi-cell entities are deduplicated and yielded at the first reached cell encountered.
-    pub fn in_reach<'a>(&'a self, reach: &'a Reach, kinds: TargetKinds) -> impl Iterator<Item = ReachedTarget> + 'a {
+    /// Maps targets of `kinds` in `reach` through `accept`, yielding each `Some` result
+    /// chunk-by-chunk from the nearest chunk. Multi-cell entities are deduplicated and yielded at
+    /// the first cell where `accept` returns `Some`.
+    pub fn in_reach<'a, T>(
+        &'a self,
+        reach: &'a Reach,
+        kinds: TargetKinds,
+        mut accept: impl FnMut(ReachedTarget) -> Option<T>,
+    ) -> impl Iterator<Item = T> {
         let mut seen = SmallVec::<[Entity; 16]>::new();
         reach.chunks.iter()
             .flat_map(move |chunk| self.in_reach_chunk(reach, chunk, kinds))
-            .filter(move |target| {
-                if !target.kind.can_span_cells() { return true; }
-                if seen.contains(&target.entity) { return false; }
-                seen.push(target.entity);
-                true
+            .filter_map(move |target| {
+                if seen.contains(&target.entity) { return None; }
+                let value = accept(target)?;
+                if target.kind.can_span_cells() { seen.push(target.entity); }
+                Some(value)
             })
     }
 
@@ -238,9 +242,9 @@ impl TargetGrid {
         AltitudeLevel::THREE_LAYERS.into_iter().flat_map(move |layer| {
             let hits = chunk.masks.at(layer) & self.layer_mask(chunk.chunk_index, kinds, layer);
             layout.iter_mask_coords(chunk.chunk_index, hits).flat_map(move |coords| {
-                let cell = reach.cell(coords);
+                let distance = reach.cell(coords).distance;
                 let position = coords.at(layer);
-                self.targets_at(position, kinds).map(move |(entity, kind)| ReachedTarget { entity, kind, position, distance: cell.distance, edge: cell.edge })
+                self.targets_at(position, kinds).map(move |(entity, kind)| ReachedTarget { entity, kind, position, distance })
             })
         })
     }
@@ -248,9 +252,9 @@ impl TargetGrid {
 
 #[cfg(test)]
 mod tests {
-    use game_core::prelude::{AreaRange, GridCoords, GridImprint, RangeType};
+    use game_core::prelude::{GridCoords, GridImprint};
 
-    use crate::obstacles::ObstacleGrid;
+    use crate::{obstacles::ObstacleGrid, reach::{ReachRule, ReachShape, ReachSource}};
 
     use super::*;
 
@@ -388,15 +392,14 @@ mod tests {
         grid.insert(GridArea::new(GridCoords::new(23, 15).at(AltitudeLevel::OnGround), GridImprint::square(2)), building, TargetKind::Building);
 
         let obstacle_grid = ObstacleGrid::new_with_size(bounds);
-        let mut reach = Reach::default();
-        let range = AreaRange { range_type: RangeType::Cells, area: GridArea::cell(GridCoords::new(20, 15).at(AltitudeLevel::OnGround)), min: 0., max: 8. };
-        reach.rebuild(&obstacle_grid).fill_area_range(range, AltitudeLevel::OnGround).finish();
+        let source = ReachSource::new(ReachShape::Cells, 0., 8., ReachRule::Level(AltitudeLevel::OnGround));
+        let reach = Reach::new(source, GridArea::cell(GridCoords::new(20, 15).at(AltitudeLevel::OnGround)), &obstacle_grid);
 
-        let mut wisps: Vec<_> = grid.in_reach(&reach, TargetKinds::WISP).map(|target| (target.entity, target.distance)).collect();
+        let mut wisps: Vec<_> = grid.in_reach(&reach, TargetKinds::WISP, Some).map(|target| (target.entity, target.distance)).collect();
         wisps.sort_by(|first, second| first.1.total_cmp(&second.1));
         assert_eq!(wisps, vec![(near, 1.), (far, 4.)]);
         assert!(grid.any_in_reach(&reach, TargetKinds::WISP));
-        assert_eq!(grid.in_reach(&reach, TargetKinds::ALL).filter(|target| target.entity == building).count(), 1);
+        assert_eq!(grid.in_reach(&reach, TargetKinds::ALL, Some).filter(|target| target.entity == building).count(), 1);
 
         let nearest = grid.nearest_in_reach(&reach, TargetKinds::WISP, Some).expect("wisp in reach");
         assert_eq!(nearest.entity, near);

@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 
-use almanach::{BuildingInfo, prelude::*};
+use almanach::{AttackRangeInfo, BuildingInfo, prelude::*};
 use alteration::{
     effects::prelude::*,
     modifiers::prelude::*,
@@ -9,7 +9,7 @@ use buildings::prelude::*;
 use game_core::prelude::*;
 use grids::placement::{PlaceRequest, PlaceResult, PlacementObject, PlacementSession};
 use hud::prelude::{IndicatorDisplay, IndicatorType, Indicators};
-use indexes::{reach::Reach, targets::TargetKinds};
+use indexes::{reach::{Reach, ReachRule, ReachShape}, targets::TargetKinds};
 use logging::prelude::*;
 use persistence::prelude::*;
 use resources::prelude::*;
@@ -53,7 +53,7 @@ impl BuilderTowerEmitter {
             sprite: asset_server.load("buildings/tower_emitter.png"),
             top_sprite: None,
             grid_imprint: GridImprint::square(2),
-            attack_range: AttackRangeType(RangeType::Circle).into(),
+            attack_range: Some(AttackRangeInfo::new(ReachShape::Circle, ReachRule::ALL_ENCOMPASSING)),
             cost: vec![ResourceAmount::new(ResourceType::DarkOre, 450)],
             baseline: ModifierContributions::from([
                 (ModifierType::MaxIntegrityPoints, 100.),
@@ -96,7 +96,7 @@ impl BuilderTowerEmitter {
 
         commands.entity(entity)
             .remove::<BuilderTowerEmitter>()
-            .insert_some(building_info.attack_range)
+            .insert_some(building_info.reach_source())
             .insert_some(builder.integrity_points)
             .insert_some(builder.disabled_by_player)
             .insert_some(builder.shooting_timer.clone())
@@ -187,13 +187,13 @@ fn load_tower_emitters(ctx: &mut LoadContext) -> LoadResult {
 fn shoot_targets(
     mut commands: Commands,
     target_query: TargetQuery,
-    mut tower_emitters: Query<(&Transform, &Reach, AttackAreaRange, &mut TowerShootingTimer), (With<TowerEmitter>, With<IsOperational>)>,
+    mut tower_emitters: Query<(&Transform, &Reach, &AttackRange, &mut TowerShootingTimer), (With<TowerEmitter>, With<IsOperational>)>,
 ) {
     for (transform, reach, attack_range, mut timer) in tower_emitters.iter_mut() {
         if !timer.0.is_finished() { continue; }
-        if !target_query.any_in_reach(reach, TargetKinds::WISP, &attack_range.area_range()) { continue; }
+        if !target_query.any_in_reach(reach, TargetKinds::WISP) { continue; }
 
-        commands.spawn(BuilderRipple::new(transform.translation.xy(), attack_range.max_range.in_world_units()));
+        commands.spawn(BuilderRipple::new(transform.translation.xy(), attack_range.max_in_world_units()));
         timer.0.reset();
     }
 }

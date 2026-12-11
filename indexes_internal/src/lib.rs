@@ -4,7 +4,7 @@ use bevy::app::{App, Plugin};
 
 pub(crate) mod obstacles;
 pub(crate) mod reach;
-pub(crate) mod tower_ranges;
+pub(crate) mod reach_index;
 pub(crate) mod energy_supply;
 pub(crate) mod floor_cover;
 pub(crate) mod floor_cover_canvas;
@@ -21,8 +21,8 @@ impl Plugin for IndexesPlugin {
             floor_cover::FloorCoverPlugin,
             floor_cover_canvas::FloorCoverCanvasPlugin,
             reach::ReachPlugin,
+            reach_index::ReachIndexPlugin,
             targets::TargetGridPlugin,
-            tower_ranges::TowerRangesPlugin,
         ));
     }
 }

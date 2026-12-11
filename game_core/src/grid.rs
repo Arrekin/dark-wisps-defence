@@ -8,8 +8,6 @@ use crate::{altitude::AltitudeLevel, math::angle_difference, prelude::SSS};
 
 pub const CELL_SIZE: f32 = 32.;
 
-const CARDINAL_DIRECTIONS: [(i32, i32); 4] = [EdgeSide::Top.direction(), EdgeSide::Right.direction(), EdgeSide::Bottom.direction(), EdgeSide::Left.direction()];
-
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize)]
 pub struct Bounds {
     pub width: i32,
@@ -33,9 +31,9 @@ impl Bounds {
         self.contains(coords).then(|| self.index(coords))
     }
     pub fn cardinal_neighbors(self, coords: GridCoords) -> impl Iterator<Item = GridCoords> {
-        CARDINAL_DIRECTIONS.iter()
-            .map(move |&direction| coords.shifted(direction))
-            .filter(move |cell| self.contains(*cell))
+        EdgeSide::iter()
+            .map(move |side| coords.neighbor(side))
+            .filter(move |&neighbor| self.contains(neighbor))
     }
     /// Iterates every cell as local coords `(0,0)..(width-1,height-1)`, row-major with `x` fastest.
     /// The position of each item equals the [`Self::index`] of that cell, so `enumerate` yields indices.
@@ -102,6 +100,13 @@ impl GridCoords {
     pub fn world_rect(self) -> Rect {
         let min = self.to_world_position();
         Rect::from_corners(min, min + Vec2::splat(CELL_SIZE))
+    }
+    /// Returns `(nearest, farthest)` world-space distances from `point` to this cell.
+    pub fn world_distances_from(self, point: Vec2) -> (f32, f32) {
+        let cell = self.world_rect();
+        let nearest = point.clamp(cell.min, cell.max).distance(point);
+        let farthest = ((point - cell.center()).abs() + cell.half_size()).length();
+        (nearest, farthest)
     }
     /// Combines these coordinates with an altitude level.
     pub const fn at(self, level: AltitudeLevel) -> GridPosition {
@@ -284,9 +289,9 @@ impl GridImprint {
     pub const fn square(side: i32) -> Self {
         GridImprint::Rectangle { width: side, height: side }
     }
-    /// Square of `reach` cells in each direction around a middle cell.
-    pub const fn square_of_reach(reach: i32) -> Self {
-        Self::square(2 * reach + 1)
+    /// Square extending `extents` cells in each direction around a center cell (`2 * extents + 1` per side).
+    pub const fn square_of_extents(extents: i32) -> Self {
+        Self::square(2 * extents + 1)
     }
 
     pub const fn cell_count(self) -> i32 {
@@ -383,7 +388,7 @@ impl GridArea {
     pub fn bounding_box(&self) -> Self {
         match self.imprint {
             GridImprint::Rectangle { .. } => *self,
-            GridImprint::Plus { extents } => Self::new(self.origin, GridImprint::square_of_reach(extents)),
+            GridImprint::Plus { extents } => Self::new(self.origin, GridImprint::square_of_extents(extents)),
         }
     }
 
@@ -436,6 +441,12 @@ impl GridArea {
         let level = self.origin.level;
         self.iter().map(move |coords| coords.at(level))
     }
+    /// Returns this area's bounding box extended by `cells` on every side.
+    pub fn bounding_box_extended(&self, cells: i32) -> Self {
+        let Bounds { width, height } = self.imprint.into();
+        let GridPosition { coords, level } = self.origin;
+        Self::spanning(coords.shifted((-cells, -cells)), coords.shifted((width - 1 + cells, height - 1 + cells)), level)
+    }
     /// Returns this area's bounding box clamped to `bounds`, or `None` if they do not overlap.
     pub fn bounding_box_within(&self, bounds: Bounds) -> Option<Self> {
         let Bounds { width, height } = self.imprint.into();
@@ -457,12 +468,7 @@ impl GridArea {
     }
 
     pub fn contains(&self, coords: GridCoords) -> bool {
-        let local = coords.shifted((-self.origin.coords.x, -self.origin.coords.y));
-        if !Bounds::from(self.imprint).contains(local) { return false; }
-        match self.imprint {
-            GridImprint::Rectangle { .. } => true,
-            GridImprint::Plus { extents } => local.x == extents || local.y == extents,
-        }
+        self.local_index_of(coords).is_some()
     }
     /// Manhattan distance from `coords` to the nearest cell of the area. Zero when covered.
     pub fn distance_to(&self, coords: GridCoords) -> i32 {
@@ -479,6 +485,31 @@ impl GridArea {
                 to_vertical_bar.min(to_horizontal_bar)
             }
         }
+    }
+
+    /// Returns the middle boundary cell on `side`, immediately before the first cell of its lane.
+    pub fn lane_start(&self, side: EdgeSide) -> GridCoords {
+        let Bounds { width, height } = self.imprint.into();
+        let offset = match side {
+            EdgeSide::Top => (width / 2, height - 1),
+            EdgeSide::Right => (width - 1, height / 2),
+            EdgeSide::Bottom => (width / 2, 0),
+            EdgeSide::Left => (0, height / 2),
+        };
+        self.origin.coords.shifted(offset)
+    }
+    /// Iterates cells extending outward from [`Self::lane_start`] along `side`.
+    /// Unbounded; does not check map bounds.
+    pub fn lane(&self, side: EdgeSide) -> impl Iterator<Item = GridCoords> + use<> {
+        std::iter::successors(Some(self.lane_start(side).neighbor(side)), move |coords| Some(coords.neighbor(side)))
+    }
+    /// Returns the cardinal side whose lane contains `coords`, or `None` if `coords` is inside the
+    /// area or not on any lane.
+    pub fn lane_of(&self, coords: GridCoords) -> Option<EdgeSide> {
+        EdgeSide::iter().find(|&side| {
+            let offset = IVec2::from(coords) - IVec2::from(self.lane_start(side));
+            offset.signum() == IVec2::from(side.direction())
+        })
     }
 
     /// Cells of `old` that `new` does not cover, and cells of `new` that `old` does not cover.
@@ -539,167 +570,6 @@ impl Iterator for GridAreaIter {
 }
 impl ExactSizeIterator for GridAreaIter {}
 
-/// Distance metric used to measure a range around a grid area.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RangeType {
-    /// Cardinal grid steps from the nearest cell of the area.
-    Cells,
-    /// Euclidean distance from the area's world centre.
-    Circle,
-    /// Cardinal grid steps along single-cell lanes extending outward from the middle of each
-    /// enabled side. Imprints should have an odd width for top/bottom lanes and an odd height for
-    /// left/right lanes.
-    Lanes(EdgeSides),
-}
-
-/// Region between inclusive `min` and `max` distances from `area`, measured using `range_type`.
-///
-/// Both limits use cells as the unit of distance. A positive minimum excludes the inner region.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct AreaRange {
-    pub range_type: RangeType,
-    pub area: GridArea,
-    pub min: f32,
-    pub max: f32,
-}
-impl AreaRange {
-    /// Tests whether `world_position` is in range.
-    /// Cell and lane ranges use the position's grid cell; circular ranges use its exact world position.
-    pub fn contains(&self, world_position: Vec2) -> bool {
-        match self.range_type {
-            RangeType::Cells | RangeType::Lanes(_) => self.reaches_cell(GridCoords::from_world_position(world_position)),
-            RangeType::Circle => self.spans(world_position.distance(self.area.world_center()) / CELL_SIZE),
-        }
-    }
-
-    /// Returns the minimum distance in cells from `self.area` to the cell at `coords`: cardinal
-    /// grid steps for cell and lane ranges, or Euclidean distance from the area's center to the
-    /// cell's nearest point for circular ranges.
-    pub fn cell_distance(&self, coords: GridCoords) -> f32 {
-        match self.range_type {
-            RangeType::Cells | RangeType::Lanes(_) => self.area.distance_to(coords) as f32,
-            RangeType::Circle => self.circle_distances_to_cell(coords).0,
-        }
-    }
-
-    /// Tests whether the range intersects the cell at `coords`, including its boundary.
-    pub fn reaches_cell(&self, coords: GridCoords) -> bool {
-        match self.range_type {
-            RangeType::Cells => self.spans(self.area.distance_to(coords) as f32),
-            RangeType::Circle => {
-                let (nearest, farthest) = self.circle_distances_to_cell(coords);
-                nearest <= self.max && self.min <= farthest
-            }
-            RangeType::Lanes(_) => self.lane_of(coords).is_some() && self.spans(self.area.distance_to(coords) as f32),
-        }
-    }
-
-    /// Returns `true` if a reached cell at `coords` lies on the range boundary: at `floor(max)`
-    /// (or `ceil(min)` when `min > 0`) for cell and lane ranges, or intersected by either circle
-    /// boundary for circular ranges.
-    pub fn is_edge_cell(&self, coords: GridCoords) -> bool {
-        match self.range_type {
-            RangeType::Cells | RangeType::Lanes(_) => {
-                let distance = self.area.distance_to(coords) as f32;
-                distance == self.max.floor() || (self.min > 0. && distance == self.min.ceil())
-            }
-            RangeType::Circle => self.crosses_edge(coords, 0.),
-        }
-    }
-
-    /// Returns `true` if a target at `world_position` inside a reached cell falls within the range.
-    ///
-    /// Always `true` for cell and lane ranges; for circular ranges, targets in edge cells
-    /// (`in_edge_cell`) are tested against [`Self::contains`].
-    pub fn admits(&self, world_position: Vec2, in_edge_cell: bool) -> bool {
-        match self.range_type {
-            RangeType::Cells | RangeType::Lanes(_) => true,
-            RangeType::Circle => !in_edge_cell || self.contains(world_position),
-        }
-    }
-
-    /// Tests whether either circular boundary intersects the cell within a radial tolerance of
-    /// `margin` cells. Returns `false` for cell and lane ranges.
-    pub fn crosses_edge(&self, coords: GridCoords, margin: f32) -> bool {
-        match self.range_type {
-            RangeType::Cells | RangeType::Lanes(_) => false,
-            RangeType::Circle => {
-                let (nearest, farthest) = self.circle_distances_to_cell(coords);
-                let crosses = |radius: f32| nearest <= radius + margin && radius - margin <= farthest;
-                crosses(self.max) || (self.min > 0. && crosses(self.min))
-            }
-        }
-    }
-
-    /// Grid rectangle enclosing the range. May include cells outside the range or map.
-    pub fn bounding_box(&self) -> GridArea {
-        match self.range_type {
-            RangeType::Cells => self.box_extended_across(EdgeSides::ALL),
-            RangeType::Circle => GridArea::covering_circle(self.area.world_center(), self.max * CELL_SIZE, self.area.origin.level),
-            RangeType::Lanes(sides) => self.box_extended_across(sides),
-        }
-    }
-
-    /// Returns the enabled lane sides, or [`EdgeSides::NONE`] for non-lane ranges.
-    pub fn lane_sides(&self) -> EdgeSides {
-        match self.range_type {
-            RangeType::Lanes(sides) => sides,
-            RangeType::Cells | RangeType::Circle => EdgeSides::NONE,
-        }
-    }
-
-    /// Returns the area's middle boundary cell on `side`, immediately before step 1 of that lane.
-    pub fn lane_start(&self, side: EdgeSide) -> GridCoords {
-        let Bounds { width, height } = self.area.imprint.into();
-        let offset = match side {
-            EdgeSide::Top => (width / 2, height - 1),
-            EdgeSide::Right => (width - 1, height / 2),
-            EdgeSide::Bottom => (width / 2, 0),
-            EdgeSide::Left => (0, height / 2),
-        };
-        self.area.origin.coords.shifted(offset)
-    }
-
-    /// Returns which enabled lane `coords` lies on, ignoring distance limits.
-    ///
-    /// Returns `None` for non-lane ranges, cells inside the area itself, and cells off all enabled lanes.
-    pub fn lane_of(&self, coords: GridCoords) -> Option<EdgeSide> {
-        self.lane_sides().iter().find(|&side| {
-            let start = self.lane_start(side);
-            match side {
-                EdgeSide::Top => coords.x == start.x && coords.y > start.y,
-                EdgeSide::Right => coords.y == start.y && coords.x > start.x,
-                EdgeSide::Bottom => coords.x == start.x && coords.y < start.y,
-                EdgeSide::Left => coords.y == start.y && coords.x < start.x,
-            }
-        })
-    }
-
-    fn spans(&self, distance: f32) -> bool {
-        self.min <= distance && distance <= self.max
-    }
-
-    /// Returns the area's bounding box extended outward by `floor(self.max)` on each side in `sides`.
-    fn box_extended_across(&self, sides: EdgeSides) -> GridArea {
-        let max_steps = self.max.floor() as i32;
-        let extension = |side| if sides.contains(side) { max_steps } else { 0 };
-        let Bounds { width, height } = self.area.imprint.into();
-        let origin = self.area.origin.coords;
-        let low = origin.shifted((-extension(EdgeSide::Left), -extension(EdgeSide::Bottom)));
-        let high = origin.shifted((width - 1 + extension(EdgeSide::Right), height - 1 + extension(EdgeSide::Top)));
-        GridArea::spanning(low, high, self.area.origin.level)
-    }
-
-    /// Returns the nearest and farthest distances from the circle's centre to the cell, in cell widths.
-    fn circle_distances_to_cell(&self, coords: GridCoords) -> (f32, f32) {
-        let center = self.area.world_center();
-        let cell = coords.world_rect();
-        let nearest = center.clamp(cell.min, cell.max).distance(center) / CELL_SIZE;
-        let farthest = ((center - cell.center()).abs() + cell.half_size()).length() / CELL_SIZE;
-        (nearest, farthest)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -729,80 +599,30 @@ mod tests {
             }
             let Bounds { width, height } = imprint.into();
             let outside = (-1..=height).flat_map(|y| (-1..=width).map(move |x| origin.coords.shifted((x, y))))
-                .filter(|&coords| !area.contains(coords));
+                .filter(|&coords| !area.iter().any(|cell| cell == coords));
             for coords in outside {
                 assert_eq!(area.local_index_of(coords), None, "{imprint:?} at {coords}");
             }
         }
     }
 
-    fn lanes(imprint: GridImprint, sides: EdgeSides, min: f32, max: f32) -> AreaRange {
-        AreaRange { range_type: RangeType::Lanes(sides), area: GridArea::new(GridCoords::new(10, 10).at(AltitudeLevel::OnGround), imprint), min, max }
-    }
-
-    /// Reached cells within `range`'s bounding box, sorted by column, then row.
-    fn reached(range: &AreaRange) -> Vec<GridCoords> {
-        let mut cells: Vec<_> = range.bounding_box().iter().filter(|&coords| range.reaches_cell(coords)).collect();
-        cells.sort_by_key(|coords| (coords.x, coords.y));
-        cells
-    }
-
     #[test]
     fn lanes_run_from_the_middle_of_each_side() {
-        // A 3×3 area spanning (10, 10)..=(12, 12), whose middle cell is (11, 11).
-        let range = lanes(GridImprint::square(3), EdgeSides::ALL, 2., 4.);
-        let mut expected: Vec<GridCoords> = (2..=4).flat_map(|distance| [
-            GridCoords::new(11, 12 + distance),
-            GridCoords::new(12 + distance, 11),
-            GridCoords::new(11, 10 - distance),
-            GridCoords::new(10 - distance, 11),
-        ]).collect();
-        expected.sort_by_key(|coords| (coords.x, coords.y));
-        assert_eq!(reached(&range), expected);
+        // Both areas span (10, 10)..=(12, 12), with (11, 11) as the middle cell.
+        for imprint in [GridImprint::square(3), GridImprint::Plus { extents: 1 }] {
+            let area = GridArea::new(GridCoords::new(10, 10).at(AltitudeLevel::OnGround), imprint);
+            let lane = |side| area.lane(side).take(2).collect::<Vec<_>>();
+            assert_eq!(lane(EdgeSide::Top), [(11, 13), (11, 14)].map(GridCoords::from));
+            assert_eq!(lane(EdgeSide::Right), [(13, 11), (14, 11)].map(GridCoords::from));
+            assert_eq!(lane(EdgeSide::Bottom), [(11, 9), (11, 8)].map(GridCoords::from));
+            assert_eq!(lane(EdgeSide::Left), [(9, 11), (8, 11)].map(GridCoords::from));
+            assert_eq!(area.lane_start(EdgeSide::Top), GridCoords::new(11, 12));
 
-        assert!(!range.reaches_cell(GridCoords::new(11, 11)), "the area's own cells");
-        assert!(!range.reaches_cell(GridCoords::new(11, 13)), "below the minimum");
-        assert!(!range.reaches_cell(GridCoords::new(14, 14)), "diagonal");
-        assert!(!range.reaches_cell(GridCoords::new(12, 15)), "beside a lane");
-
-        assert_eq!(range.cell_distance(GridCoords::new(15, 11)), 3.);
-        assert!(range.is_edge_cell(GridCoords::new(16, 11)) && range.is_edge_cell(GridCoords::new(11, 8)));
-        assert!(!range.is_edge_cell(GridCoords::new(15, 11)));
-        assert!(range.contains(GridCoords::new(7, 11).world_center()) && !range.contains(GridCoords::new(7, 12).world_center()));
-        assert_eq!(range.bounding_box(), GridArea::spanning(GridCoords::new(6, 6), GridCoords::new(16, 16), AltitudeLevel::OnGround));
-    }
-
-    #[test]
-    fn lanes_cover_only_enabled_sides() {
-        let range = lanes(GridImprint::Rectangle { width: 2, height: 3 }, EdgeSides::NONE.with(EdgeSide::Right), 0., 2.);
-        assert_eq!(reached(&range), vec![GridCoords::new(12, 11), GridCoords::new(13, 11)]);
-        assert_eq!(range.bounding_box(), GridArea::spanning(GridCoords::new(10, 10), GridCoords::new(13, 12), AltitudeLevel::OnGround));
-    }
-
-    #[test]
-    fn lanes_leave_a_plus_from_its_arm_tips() {
-        // A plus with extents 1 spanning (10, 10)..=(12, 12).
-        let range = lanes(GridImprint::Plus { extents: 1 }, EdgeSides::NONE.with(EdgeSide::Top).with(EdgeSide::Left), 0., 1.);
-        assert_eq!(reached(&range), vec![GridCoords::new(9, 11), GridCoords::new(11, 13)]);
-        assert_eq!(range.lane_start(EdgeSide::Top), GridCoords::new(11, 12));
-        assert_eq!(range.lane_start(EdgeSide::Left), GridCoords::new(10, 11));
-    }
-
-    #[test]
-    fn only_lane_ranges_have_lanes() {
-        let range = AreaRange { range_type: RangeType::Cells, ..lanes(GridImprint::square(3), EdgeSides::ALL, 0., 2.) };
-        assert!(range.lane_sides().is_empty());
-        assert_eq!(range.lane_of(GridCoords::new(14, 11)), None);
-    }
-
-    #[test]
-    fn lane_of_names_the_lane_at_any_distance() {
-        let range = lanes(GridImprint::square(3), EdgeSides::NONE.with(EdgeSide::Right).with(EdgeSide::Bottom), 2., 3.);
-        assert_eq!(range.lane_of(GridCoords::new(13, 11)), Some(EdgeSide::Right), "below the minimum");
-        assert_eq!(range.lane_of(GridCoords::new(30, 11)), Some(EdgeSide::Right), "past the maximum");
-        assert_eq!(range.lane_of(GridCoords::new(11, 5)), Some(EdgeSide::Bottom));
-        assert_eq!(range.lane_of(GridCoords::new(11, 14)), None, "disabled side");
-        assert_eq!(range.lane_of(GridCoords::new(11, 11)), None, "the area's own cell");
-        assert_eq!(range.lane_of(GridCoords::new(14, 12)), None, "beside a lane");
+            for side in EdgeSide::iter() {
+                assert!(area.lane(side).take(5).all(|coords| area.lane_of(coords) == Some(side)));
+            }
+            assert_eq!(area.lane_of(GridCoords::new(11, 11)), None, "the area's own cell");
+            assert_eq!(area.lane_of(GridCoords::new(14, 12)), None, "beside a lane");
+        }
     }
 }

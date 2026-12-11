@@ -29,7 +29,7 @@ use indexes::{obstacles::ObstacleCell, prelude::ObstacleGrid, targets::{TargetGr
 
 /// Maximum supported blast radius in grid steps; sizes the fixed stack buffers.
 const MAX_REACH: u8 = 2;
-const AREA_CELLS: usize = GridImprint::square_of_reach(MAX_REACH as i32).cell_count() as usize;
+const AREA_CELLS: usize = GridImprint::square_of_extents(MAX_REACH as i32).cell_count() as usize;
 
 /// Resolves blast propagation and wisp hits against the obstacle and target grids.
 #[derive(SystemParam)]
@@ -104,7 +104,7 @@ impl<'a> Blast<'a> {
     }
 
     fn area(&self) -> GridArea {
-        GridArea::centered_on(self.position, GridImprint::square_of_reach(i32::from(self.reach)))
+        GridArea::centered_on(self.position, GridImprint::square_of_extents(i32::from(self.reach)))
     }
 
     /// Iterates over all cells in the blast's square area and their [`BlastCell`] state.

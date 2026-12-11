@@ -146,7 +146,7 @@ Emits waves spreading in all directions. Deals no damage; applies Brittle effect
 	- **Feeding** - draws heat out of nearby Fire wisps to charge faster, draining their essence. The flash then heals them, since same essence restores the innate one.
 	- Hooks TBD.
 - **Water → Tide Bell** - Each pulse is a real water wave rolling outward. It displaces wisps as it passes, briefly slows them, and instantly applies **Wet**. Hooks TBD.
-- **Light → Lightbearer** - Gives light to the wisps inside. The tower switches on like a lamp, filling its range with diffused light, then switches off - a single on/off, never a flicker. While lit, it locks onto every wisp inside with an additional lock-on visual; after a moment the light fades and all locked targets become **Radiant**. Wisps that leave the light before the lock completes escape, so keeping wisps in range pays off. Hooks TBD.
+- **Light → Lightbearer** - Gives light to the wisps inside. The tower switches on like a lamp, filling its range with diffused light, then switches off - a single on/off, never a flicker. While lit, it locks onto every wisp inside with an additional lock-on visual; after a moment the light fades and all locked targets become **Radiant**. Wisps that leave the light before the lock completes escape, so keeping wisps in range pays off. Hooks TBD. -> disucss rework: area that grows in luminosity, then higlights wisps giving them light.
 
 ## Tower Field
 Constant field applying slow effect. When modified beyond base level its main identity is to provide constant essence pressure to speed up Overdrives. 
@@ -166,7 +166,7 @@ Constant field applying slow effect. When modified beyond base level its main id
 	- Hooks TBD.
 - **Water → Humidifier** - A rotating dispenser sprays **Mist** around the tower. The mist slowly drifts away from the tower while fading. On its own it only applies water essence pressure; what the mist conducts is TBD, in line with Water's role as an effect conductor.
 	- Hooks TBD.
-- **Light → Watchtower** - Shines a big spot of light on the ground that constantly moves through the tower's range, applying light essence pressure to everything it passes over. The spot follows a mechanical sweep, giving the tower a readable rhythm. Other sweep patterns may come from world rule alterations found on the map and/or research. Hooks TBD.
+- **Light → Lamp** - A regular field with shining lamp exuding light essence pressure.
 
 ## Legendary Towers
 Mechanics/details TBD
@@ -175,6 +175,7 @@ Mechanics/details TBD
 	- **Drones** - bought separately and reuse the existing drone logic: they fly to their position and have to return to refuel after some time, coming back automatically afterwards. They fly in the air, out of reach of normal wisps; ways they can be endangered are TBD.
 	- **Targeting** - the player selects the grid cell to target and the drone positions itself so the bounced laser hits it. One cell per drone, a single bounce only. The tower may have more than one drone slot, aiming at several cells at once.
 	- Hooks TBD.
+- **Light | Watchtower** - Shines a big spot of light on the ground that constantly moves through the tower's range, applying light essence pressure to everything it passes over. The spot follows a mechanical sweep, giving the tower a readable rhythm. Other sweep patterns may come from world rule alterations found on the map and/or research. Hooks TBD.
 
 Ideas for future:
 - Light & Darkness - Moth Lamp - charms wisps for a while to stay near the lamp

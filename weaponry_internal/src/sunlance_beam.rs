@@ -15,19 +15,15 @@
 //! ## Visuals
 //!
 //! [`SunlanceBeamLight`] is a child lane visual whose shader animates ignition and fade-out from
-//! two [`ClockInstant`] timestamps recorded on burst start and end. While firing, it re-walks the
-//! active lane with the generator's [`LaneReach`] step function so beam length tracks mid-burst
-//! terrain changes; after firing ends, it holds its final span during the fade-out.
+//! two [`ClockInstant`] timestamps recorded on burst start and end. While firing, it derives the
+//! lit lane length from the generator's [`Reach`] so mid-burst terrain changes resize the beam
+//! immediately; after firing ends, it holds its final span during fade-out.
 
 use bevy::{prelude::*, reflect::TypePath, render::render_resource::{BlendState, ShaderType}};
 
-use alteration::modifiers::prelude::{AttackAreaRange, AttackDamage};
-use game_core::prelude::{CELL_SIZE, DamageMessage, DrawLevel, EdgeSide, GridCoords, Property, ZDepth};
-use indexes::{
-    obstacles::ObstacleGrid,
-    reach::{LaneReach, RayStep, Reach, ReachSyncSystems, walk_lane},
-    targets::TargetKinds,
-};
+use alteration::modifiers::prelude::AttackDamage;
+use game_core::prelude::{CELL_SIZE, DamageMessage, DrawLevel, EdgeSide, GridArea, Property, ZDepth};
+use indexes::{reach::{Reach, ReachSyncSystems}, targets::TargetKinds};
 use session::GameClock;
 use states::prelude::GameState;
 use targeting::prelude::TargetQuery;
@@ -95,17 +91,13 @@ struct SunlanceBeamLightState {
     released_at: Option<f64>,
 }
 
-/// Computes the visual length of a lane walk as `(lit_cells, blocked)`.
+/// Measures the lit span along `side` of `area` as `(lit_cells, blocked)`.
 ///
-/// Counts every cell the beam crosses, plus the terminating cell itself if the beam hits it
-/// (e.g. a rising wall ramp). `blocked` is `true` if the walk ended on a step with `!goes_on`.
-fn lit_extent(walk: impl Iterator<Item = (usize, GridCoords, RayStep)>) -> (usize, bool) {
-    let mut lit_cells = 0;
-    let mut blocked = false;
-    for (distance, _, answer) in walk {
-        if answer.goes_on || answer.reaches() { lit_cells = distance; }
-        blocked = !answer.goes_on;
-    }
+/// `lit_cells` counts contiguous in-reach cells starting from `area`; `blocked` is `true` if
+/// terrain blocks the immediately following cell.
+fn lit_extent(reach: &Reach, area: &GridArea, side: EdgeSide) -> (usize, bool) {
+    let lit_cells = area.lane(side).take_while(|&coords| reach.cell(coords).is_in_reach()).count();
+    let blocked = area.lane(side).nth(lit_cells).is_some_and(|next| reach.cell(next).blocked);
     (lit_cells, blocked)
 }
 
@@ -129,17 +121,16 @@ fn burn_sunlance_lanes(
     time: Res<Time>,
     target_query: TargetQuery,
     mut beams: Query<(&mut SunlanceBeam, &SunlanceBeamGeneratedBy)>,
-    generators: Query<(&AttackDamage, &Reach, AttackAreaRange)>,
+    generators: Query<(&AttackDamage, &Reach, &GridArea)>,
 ) {
     for (mut beam, generated_by) in beams.iter_mut() {
         let Some(side) = beam.lit_side() else { continue; };
         let ticks = beam.advance(time.delta_secs());
         if ticks == 0 { continue; }
-        let Ok((attack_damage, reach, attack_range)) = generators.get(generated_by.0) else { continue; };
-        let range = attack_range.area_range();
+        let Ok((attack_damage, reach, area)) = generators.get(generated_by.0) else { continue; };
         let amount = attack_damage.get() * ticks as f32;
         for candidate in target_query.in_reach(reach, TargetKinds::WISP) {
-            if range.lane_of(candidate.position.coords) != Some(side) { continue; }
+            if area.lane_of(candidate.position.coords) != Some(side) { continue; }
             damage_messages.write(DamageMessage { target: candidate.entity, amount });
         }
     }
@@ -147,10 +138,9 @@ fn burn_sunlance_lanes(
 
 fn update_sunlance_beam_lights(
     clock: Res<GameClock>,
-    obstacle_grid: Res<ObstacleGrid>,
     mut lights: Query<(&ChildOf, &mut SunlanceBeamLight, &mut SunlanceBeamLightState, &mut Transform, &mut Visibility)>,
     beams: Query<(&SunlanceBeam, &SunlanceBeamGeneratedBy)>,
-    generators: Query<(&LaneReach, AttackAreaRange)>,
+    generators: Query<(&Reach, &GridArea)>,
 ) {
     let now = clock.now();
     for (child_of, mut light, mut state, mut transform, mut visibility) in lights.iter_mut() {
@@ -170,15 +160,13 @@ fn update_sunlance_beam_lights(
         }
 
         if let Some(side) = lit
-            && let Ok((lane_reach, attack_range)) = generators.get(generated_by.0)
+            && let Ok((reach, area)) = generators.get(generated_by.0)
         {
-            let range = attack_range.area_range();
-            let start = range.lane_start(side);
-            let (lit_cells, blocked) = lit_extent(walk_lane(&obstacle_grid, &range, side, lane_reach.step));
+            let (lit_cells, blocked) = lit_extent(reach, area, side);
             next.length = lit_cells as f32 * CELL_SIZE;
-            next.end_blocked = if blocked { 1. } else { 0. };
+            next.end_blocked = f32::from(blocked);
             let direction = IVec2::from(side.direction()).as_vec2();
-            let muzzle = start.world_center() + direction * CELL_SIZE * 0.5;
+            let muzzle = area.lane_start(side).world_center() + direction * CELL_SIZE * 0.5;
             transform.set_if_neq(Transform {
                 translation: (muzzle + direction * next.length * 0.5).extend(transform.translation.z),
                 rotation: Quat::from_rotation_z(side.angle()),
@@ -194,24 +182,34 @@ fn update_sunlance_beam_lights(
 
 #[cfg(test)]
 mod tests {
-    use game_core::prelude::AltitudeLevel;
+    use game_core::prelude::{AltitudeLevel, Bounds, EdgeSides, GridCoords};
+    use indexes::{obstacles::ObstacleGrid, reach::{CellRuleFn, CellRuling, ReachLayerMask, ReachRule, ReachShape, ReachSource}};
 
     use super::*;
 
-    fn walk(steps: &[(&[AltitudeLevel], bool)]) -> impl Iterator<Item = (usize, GridCoords, RayStep)> {
-        steps.iter().enumerate().map(|(index, &(reached, goes_on))| {
-            (index + 1, GridCoords::new(index as i32, 0), RayStep::new(reached, goes_on))
-        })
+    const BOUNDS: Bounds = Bounds::new(20, 10);
+    const OPEN: CellRuling = CellRuling::passing(ReachLayerMask::ON_GROUND);
+    /// A wall ramp rising along the lane.
+    const RISING: CellRuling = CellRuling::ending(ReachLayerMask::ON_ELEVATION);
+
+    /// Lit extent of the right lane of a single-cell tower at (`x`, 5) with range `max`.
+    fn right_lane(x: i32, max: f32, cell_rule: CellRuleFn) -> (usize, bool) {
+        let obstacle_grid = ObstacleGrid::new_with_size(BOUNDS);
+        let area = GridArea::cell(GridCoords::new(x, 5).at(AltitudeLevel::OnGround));
+        let shape = ReachShape::Lanes(EdgeSides::NONE.with(EdgeSide::Right));
+        let source = ReachSource::new(shape, 0., max, ReachRule::PerCell(cell_rule));
+        let reach = Reach::new(source, area, &obstacle_grid);
+        lit_extent(&reach, &area, EdgeSide::Right)
     }
 
     #[test]
-    fn light_spans_crossed_cells_and_a_reached_stop() {
-        let ground: &[AltitudeLevel] = &[AltitudeLevel::OnGround];
-        let elevation: &[AltitudeLevel] = &[AltitudeLevel::OnElevation];
-        assert_eq!(lit_extent(walk(&[(ground, true), (&[], true), (ground, true)])), (3, false), "open lane, a pit passed over");
-        assert_eq!(lit_extent(walk(&[(ground, true), (&[], true), (&[], false)])), (2, true), "ends before a wall");
-        assert_eq!(lit_extent(walk(&[(ground, true), (elevation, false)])), (2, true), "ends on a rising ramp");
-        assert_eq!(lit_extent(walk(&[(&[], false)])), (0, true), "a wall next to the tower");
-        assert_eq!(lit_extent(walk(&[])), (0, false), "the map border next to the tower");
+    fn light_spans_the_lane_in_reach() {
+        assert_eq!(right_lane(0, 3., |_, _, _| OPEN), (3, false), "open lane");
+        assert_eq!(right_lane(0, 5., |_, cell, _| if cell.x == 3 { CellRuling::BLOCKED } else { OPEN }), (2, true), "ends before a wall");
+        assert_eq!(right_lane(0, 5., |_, cell, _| if cell.x == 2 { RISING } else { OPEN }), (2, true), "ends on a rising ramp");
+        assert_eq!(right_lane(0, 3., |_, cell, _| if cell.x == 3 { RISING } else { OPEN }), (3, false), "a rising ramp at the maximum does not cut the lane");
+        assert_eq!(right_lane(0, 5., |_, _, _| CellRuling::BLOCKED), (0, true), "a wall next to the tower");
+        assert_eq!(right_lane(17, 5., |_, _, _| OPEN), (2, false), "the map border");
+        assert_eq!(right_lane(19, 5., |_, _, _| OPEN), (0, false), "the map border next to the tower");
     }
 }

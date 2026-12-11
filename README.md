@@ -77,7 +77,7 @@ cargo run
 ## Visual Overlays
 - **6**: Toggle emissions overlay (Wisps follow its gradient)
 - **7**: Toggle energy supply overlay (shows power grid coverage)
-- **8**: Toggle towers range overlay
+- **8**: Toggle tower range overlay
 - **9**: Toggle lob preview
 
 ## Mouse Controls

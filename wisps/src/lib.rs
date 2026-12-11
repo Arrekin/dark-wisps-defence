@@ -2,7 +2,7 @@ use bevy::prelude::*;
 
 use alteration::{
     effects::prelude::EffectVisualState,
-    modifiers::prelude::{IncomingDamageMultiplier, MaxAttackRange, MaxIntegrityPoints, MinAttackRange, ModifierBank, MovementSpeed},
+    modifiers::prelude::{AttackRange, IncomingDamageMultiplier, MaxIntegrityPoints, ModifierBank, MovementSpeed},
 };
 use fields::prelude::FieldAffectable;
 use game_core::{motion::Locomotion, prelude::{GridArea, GridImprint, MapBound}};
@@ -23,7 +23,7 @@ pub struct WispElectricType;
 #[derive(Component, Debug, Default, PartialEq)]
 #[require(
     WispState, WispChargeAttack, GridPath, ModifierBank, MapBound,
-    MovementSpeed, MinAttackRange, MaxAttackRange, MaxIntegrityPoints, IncomingDamageMultiplier,
+    MovementSpeed, AttackRange, MaxIntegrityPoints, IncomingDamageMultiplier,
     FieldAffectable, EffectVisualState, Locomotion, GridArea, Targetable::WISP
 )]
 pub struct Wisp;

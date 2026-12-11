@@ -148,7 +148,7 @@ pub enum ZDepth {
     WallBottom,
     FlameGlow,
     OverlayEnergySupply,
-    OverlayTowerRanges,
+    OverlayTowerRange,
     Building,
     BuildingEffect,
     WispFire,
@@ -197,7 +197,7 @@ impl ZDepth {
             | Self::FlameScorch
             | Self::FlameGlow
             | Self::OverlayEnergySupply
-            | Self::OverlayTowerRanges
+            | Self::OverlayTowerRange
             | Self::Building
             | Self::BuildingEffect
             | Self::WispFire
@@ -252,7 +252,7 @@ impl ZDepth {
             | Self::WallBottom
             | Self::FlameGlow
             | Self::OverlayEnergySupply
-            | Self::OverlayTowerRanges => Band::Ground,
+            | Self::OverlayTowerRange => Band::Ground,
             Self::Building
             | Self::BuildingEffect
             | Self::WispFire

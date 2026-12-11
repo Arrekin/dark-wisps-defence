@@ -43,12 +43,6 @@ impl ChunkLayout {
         self.bounds.contains(coords).then(|| self.locate(coords))
     }
 
-    /// Returns the grid coordinates of `bit_index` (`0..64`) inside `chunk_index`.
-    pub fn coords(self, chunk_index: usize, bit_index: u32) -> GridCoords {
-        let bit_index = bit_index as usize;
-        self.chunk_origin(chunk_index).shifted(((bit_index & LOCAL_COORD_MASK) as i32, (bit_index >> CHUNK_SHIFT) as i32))
-    }
-
     /// Iterates the coordinates of every set bit in `mask` within `chunk_index`.
     pub fn iter_mask_coords(self, chunk_index: usize, mask: u64) -> ChunkMaskCoordsIter {
         ChunkMaskCoordsIter { origin: self.chunk_origin(chunk_index), mask }
@@ -147,7 +141,7 @@ mod tests {
             let (chunk_index, bit_mask) = layout.locate(coords);
             assert!(chunk_index < layout.chunk_count());
             assert_eq!(bit_mask.count_ones(), 1);
-            assert_eq!(layout.coords(chunk_index, bit_mask.trailing_zeros()), coords);
+            assert!(layout.iter_mask_coords(chunk_index, bit_mask).eq([coords]), "{coords}");
         }
         assert!(layout.locate_checked(GridCoords::new(-1, 0)).is_none());
         assert!(layout.locate_checked(GridCoords::new(20, 0)).is_none());

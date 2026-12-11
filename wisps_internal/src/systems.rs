@@ -166,10 +166,10 @@ pub(crate) fn wisp_charge_attack(
     mut damage_messages: MessageWriter<DamageMessage>,
     obstacle_grid: Res<ObstacleGrid>,
     time: Res<Time>,
-    mut wisps: Query<(&mut WispState, &MovementSpeed, &MaxAttackRange, &GridPath, &mut Transform, &mut WispChargeAttack, &GridArea), With<Wisp>>,
+    mut wisps: Query<(&mut WispState, &MovementSpeed, &AttackRange, &GridPath, &mut Transform, &mut WispChargeAttack, &GridArea), With<Wisp>>,
 ) {
     for (mut wisp_state, speed, attack_range, grid_path, mut transform, mut attack, area) in wisps.iter_mut() {
-        let attack_reach = attack_range.get() as usize;
+        let attack_reach = attack_range.max as usize;
         // First check if moving wisps should switch to attack mode
         if matches!(*wisp_state, WispState::MovingToTarget) {
             // Start attacking with one step left, or when a building occupies the step at attack reach.
@@ -181,7 +181,8 @@ pub(crate) fn wisp_charge_attack(
         // Then confirm the target still exists
         let Some(target_position) = grid_path.at_distance(attack_reach) else { continue; };
         let GridStructure::Building { slot: target_slot, .. } = obstacle_grid[target_position] else {
-            // If not, then either find new target if we were already at our intended target, or continue moving if we were stopped by an obstacle
+            // Missing building: retarget if at the intended destination, otherwise resume moving
+            // past the cleared obstacle.
             if grid_path.distance() <= attack_reach {
                 *wisp_state = WispState::NeedTarget;
             } else {

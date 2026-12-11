@@ -4,17 +4,18 @@
 //! lanes, damaging every wisp reached along that lane.
 //!
 //! ## Architecture
-//! - Reach uses [`LaneReach`] with [`beam_step`] rather than a fixed `AltitudeLevel` scope: the
-//!   beam passes over pits and excavated ramps, hits ground-level open cells, hits elevated wisps
-//!   on a wall ramp rising along its direction, and stops at walls and buildings.
+//! - Reach follows [`beam_rule`]: the beam travels at ground height (passing over pits and
+//!   excavated ramps), hits elevated wisps on wall ramps rising in its direction, and stops at
+//!   walls and buildings.
 //! - Each tower owns one [`SunlanceBeam`] (via [`GeneratedSunlanceBeam`]) that handles burst
 //!   timing, damage ticks, and beam visuals.
 //!
 //! ## Aiming and State Machine
 //! Sunlance bypasses `AutoTarget`, `TargetLock`, and `SmoothTurret`. A single state machine
 //! ([`SunlanceState`]) coordinates lane selection, turret rotation, and firing:
-//! - While `Settled`, the tower fires if its current lane has a target and reload is ready;
-//!   otherwise it ratchets 90° toward the nearest occupied lane.
+//! - While `Settled`, the tower holds its current lane as long as a target remains in it, firing
+//!   whenever reloaded. When its lane is empty, it ratchets 90° toward an occupied lane,
+//!   preferring adjacent lanes over the opposite one.
 //! - While `Ratcheting`, the turret winds into a catch, strains, and snaps 90° into the next lane,
 //!   then re-evaluates targets on arrival.
 //! - While `Firing`, the tower stays locked to its lane until the beam finishes its burst.
@@ -33,7 +34,7 @@ use bevy::{
     sprite::Anchor,
 };
 
-use almanach::{BuildingInfo, prelude::*};
+use almanach::{AttackRangeInfo, BuildingInfo, prelude::*};
 use alteration::{
     effects::prelude::*,
     modifiers::prelude::*,
@@ -42,7 +43,7 @@ use buildings::prelude::*;
 use game_core::prelude::*;
 use grids::placement::{PlaceRequest, PlaceResult, PlacementObject, PlacementSession};
 use hud::prelude::{IndicatorDisplay, IndicatorType, Indicators};
-use indexes::{obstacles::{GridStructure, ObstacleGrid}, reach::{LaneReach, RayStep, Reach}, targets::TargetKinds};
+use indexes::{obstacles::{GridStructure, ObstacleGrid}, reach::{CellRuling, Reach, ReachLayerMask, ReachRule, ReachShape}, targets::TargetKinds};
 use logging::prelude::*;
 use map_objects::StructureShape;
 use persistence::prelude::*;
@@ -147,13 +148,13 @@ impl LaneTargets {
         self.nearest(side).is_some()
     }
 
-    /// Picks the next adjacent lane to ratchet into from `facing`, or `None` to stay put.
+    /// Picks the adjacent lane to ratchet into when leaving `facing`, or `None` if all other lanes
+    /// are empty.
     ///
-    /// Stays put if `facing` already has a target or all lanes are empty. Otherwise prefers
-    /// adjacent lanes over the opposite lane (choosing the one with the nearer target, breaking
-    /// ties counter-clockwise). If only the opposite lane is occupied, steps counter-clockwise.
+    /// Prefers adjacent lanes over the opposite lane (choosing the one with the nearer target and
+    /// breaking ties counter-clockwise). If only the opposite lane is occupied, steps
+    /// counter-clockwise.
     fn next_flick(&self, facing: EdgeSide) -> Option<EdgeSide> {
-        if self.holds(facing) { return None; }
         let (counter_clockwise, clockwise) = (facing.counter_clockwise(), facing.clockwise());
         match (self.nearest(counter_clockwise), self.nearest(clockwise)) {
             (Some(counter_clockwise_nearest), Some(clockwise_nearest)) if clockwise_nearest < counter_clockwise_nearest => Some(clockwise),
@@ -184,7 +185,7 @@ impl BuilderTowerSunlance {
             sprite: asset_server.load("buildings/tower_rocket_launcher.png"),
             top_sprite: Some(asset_server.load("buildings/tower_rocket_launcher_top.png")),
             grid_imprint: GridImprint::square(3),
-            attack_range: AttackRangeType(RangeType::Lanes(EdgeSides::ALL)).into(),
+            attack_range: Some(AttackRangeInfo::new(ReachShape::Lanes(EdgeSides::ALL), ReachRule::PerCell(beam_rule))),
             cost: vec![ResourceAmount::new(ResourceType::DarkOre, 250)],
             baseline: ModifierContributions::from([
                 (ModifierType::MaxIntegrityPoints, 100.),
@@ -236,13 +237,12 @@ impl BuilderTowerSunlance {
 
         commands.entity(entity)
             .remove::<BuilderTowerSunlance>()
-            .insert_some(building_info.attack_range)
+            .insert_some(building_info.reach_source())
             .insert_some(builder.integrity_points)
             .insert_some(builder.disabled_by_player)
             .insert_some(builder.shooting_timer.clone())
             .insert((
                 TowerSunlance,
-                LaneReach { step: beam_step },
                 building_info.world_sprite(),
                 area,
                 TowerTopRotation { current_angle: facing.angle() },
@@ -277,18 +277,18 @@ impl BuilderTowerSunlance {
     }
 }
 
-/// Terrain interaction rules for a Sunlance beam travelling at ground height toward `side`:
-/// - Flat open ground: hits `OnGround` and continues.
-/// - Open ground without a flat floor (pits, excavated ramps): passes over without hitting.
-/// - Wall ramp rising in the beam's direction (`high_side == side`): hits `OnElevation` and stops.
+/// Terrain rule for a Sunlance beam traveling at ground height toward `side`:
+/// - Empty `on_ground` cell (including pits and excavated ramps): reaches `OnGround` and continues.
+/// - Wall ramp rising in the beam's direction (`Some(high_side) == side`): reaches `OnElevation`
+///   and stops.
 /// - Any other wall or building: blocked before entering the cell.
-fn beam_step(obstacle_grid: &ObstacleGrid, coords: GridCoords, side: EdgeSide) -> RayStep {
-    let cell = obstacle_grid.cell(coords);
-    match cell.on_ground {
-        GridStructure::Empty if cell.has_flat_ground() => RayStep::new(&[AltitudeLevel::OnGround], true),
-        GridStructure::Empty => RayStep::CROSSED,
-        GridStructure::Wall { shape: StructureShape::Ramp { high_side }, .. } if high_side == side => RayStep::new(&[AltitudeLevel::OnElevation], false),
-        _ => RayStep::BLOCKED,
+fn beam_rule(obstacle_grid: &ObstacleGrid, coords: GridCoords, side: Option<EdgeSide>) -> CellRuling {
+    match obstacle_grid.cell(coords).on_ground {
+        GridStructure::Empty => CellRuling::passing(ReachLayerMask::ON_GROUND),
+        GridStructure::Wall { shape: StructureShape::Ramp { high_side }, .. } if Some(high_side) == side => {
+            CellRuling::ending(ReachLayerMask::ON_ELEVATION)
+        }
+        _ => CellRuling::BLOCKED,
     }
 }
 
@@ -299,18 +299,17 @@ fn drive_sunlances(
     time: Res<Time>,
     target_query: TargetQuery,
     mut towers: Query<
-        (Entity, &SunlanceState, &mut SunlanceRatchet, &mut TowerTopRotation, &TowerShootingTimer, &Reach, AttackAreaRange, &GeneratedSunlanceBeam),
+        (Entity, &SunlanceState, &mut SunlanceRatchet, &mut TowerTopRotation, &TowerShootingTimer, &Reach, &GridArea, &GeneratedSunlanceBeam),
         Without<TargetingPaused>,
     >,
     beams: Query<&SunlanceBeam>,
 ) {
-    for (tower, &state, mut ratchet, mut top_rotation, shooting_timer, reach, attack_range, generated_beam) in towers.iter_mut() {
+    for (tower, &state, mut ratchet, mut top_rotation, shooting_timer, reach, area, generated_beam) in towers.iter_mut() {
         let next_state = match state {
             SunlanceState::Settled(facing) => {
-                let range = attack_range.area_range();
                 let mut lanes = LaneTargets::default();
                 for candidate in target_query.in_reach(reach, TargetKinds::WISP) {
-                    let Some(side) = range.lane_of(candidate.position.coords) else { continue; };
+                    let Some(side) = area.lane_of(candidate.position.coords) else { continue; };
                     lanes.add(side, candidate.distance);
                 }
                 if lanes.holds(facing) {
@@ -435,6 +434,7 @@ fn load_tower_sunlances(ctx: &mut LoadContext) -> LoadResult {
 
 #[cfg(test)]
 mod tests {
+    use indexes::reach::ReachSource;
     use map_objects::{prelude::ExcavationShape, wall_style::WallStyleKey};
 
     use super::*;
@@ -460,13 +460,8 @@ mod tests {
     }
 
     #[test]
-    fn turret_keeps_a_lane_holding_a_target() {
-        assert_eq!(lanes(&[(EdgeSide::Right, 4.), (EdgeSide::Top, 1.)]).next_flick(EdgeSide::Right), None);
+    fn turret_picks_the_next_lane() {
         assert_eq!(lanes(&[]).next_flick(EdgeSide::Right), None, "no targets anywhere");
-    }
-
-    #[test]
-    fn turret_flicks_into_the_closest_lane_by_turns() {
         assert_eq!(lanes(&[(EdgeSide::Bottom, 4.), (EdgeSide::Left, 1.)]).next_flick(EdgeSide::Right), Some(EdgeSide::Bottom), "a side lane before a nearer target behind");
         assert_eq!(lanes(&[(EdgeSide::Top, 3.), (EdgeSide::Bottom, 2.), (EdgeSide::Bottom, 4.)]).next_flick(EdgeSide::Right), Some(EdgeSide::Bottom), "both side lanes: the nearer target");
         assert_eq!(lanes(&[(EdgeSide::Top, 2.), (EdgeSide::Bottom, 2.)]).next_flick(EdgeSide::Right), Some(EdgeSide::Top), "a tie goes counter-clockwise");
@@ -502,14 +497,18 @@ mod tests {
         obstacle_grid.excavate(tunnel, ExcavationShape::Shaped(hollowed(EdgeSides::NONE.with(EdgeSide::Left).with(EdgeSide::Right))));
         obstacle_grid.excavate(refilled, ExcavationShape::Shaped(StructureShape::default()));
 
-        let ground = RayStep::new(&[AltitudeLevel::OnGround], true);
-        assert_eq!(beam_step(&obstacle_grid, at(0), EdgeSide::Right), ground, "open ground");
-        assert_eq!(beam_step(&obstacle_grid, ore, EdgeSide::Right), ground, "ore");
-        assert_eq!(beam_step(&obstacle_grid, pit, EdgeSide::Right), RayStep::CROSSED, "pit");
-        assert_eq!(beam_step(&obstacle_grid, excavated_ramp, EdgeSide::Right), RayStep::CROSSED, "excavated ramp met at its crest");
-        assert_eq!(beam_step(&obstacle_grid, excavated_ramp, EdgeSide::Left), RayStep::CROSSED, "excavated ramp met at its foot");
-        assert_eq!(beam_step(&obstacle_grid, tunnel, EdgeSide::Right), ground, "tunnel beneath");
-        assert_eq!(beam_step(&obstacle_grid, refilled, EdgeSide::Right), ground, "refilled excavation");
+        let ground = CellRuling::passing(ReachLayerMask::ON_GROUND);
+        for (coords, side, terrain) in [
+            (at(0), EdgeSide::Right, "open ground"),
+            (ore, EdgeSide::Right, "ore"),
+            (pit, EdgeSide::Right, "pit"),
+            (excavated_ramp, EdgeSide::Right, "excavated ramp met at its crest"),
+            (excavated_ramp, EdgeSide::Left, "excavated ramp met at its foot"),
+            (tunnel, EdgeSide::Right, "tunnel beneath"),
+            (refilled, EdgeSide::Right, "refilled excavation"),
+        ] {
+            assert_eq!(beam_rule(&obstacle_grid, coords, Some(side)), ground, "{terrain}");
+        }
     }
 
     #[test]
@@ -524,42 +523,40 @@ mod tests {
         wall(&mut obstacle_grid, rising_right, ramp(EdgeSide::Right));
         obstacle_grid.imprint_building(GridArea::cell(building.at(AltitudeLevel::OnGround)), Entity::PLACEHOLDER, BuildingType::Tower(TowerType::Sunlance));
 
-        assert_eq!(beam_step(&obstacle_grid, solid, EdgeSide::Right), RayStep::BLOCKED, "wall");
-        assert_eq!(beam_step(&obstacle_grid, walled_tunnel, EdgeSide::Right), RayStep::BLOCKED, "wall with a tunnel along the lane");
-        assert_eq!(beam_step(&obstacle_grid, building, EdgeSide::Right), RayStep::BLOCKED, "building");
-        assert_eq!(beam_step(&obstacle_grid, rising_right, EdgeSide::Right), RayStep::new(&[AltitudeLevel::OnElevation], false), "wall ramp rising along the lane");
+        assert_eq!(beam_rule(&obstacle_grid, solid, Some(EdgeSide::Right)), CellRuling::BLOCKED, "wall");
+        assert_eq!(beam_rule(&obstacle_grid, walled_tunnel, Some(EdgeSide::Right)), CellRuling::BLOCKED, "wall with a tunnel along the lane");
+        assert_eq!(beam_rule(&obstacle_grid, building, Some(EdgeSide::Right)), CellRuling::BLOCKED, "building");
+        assert_eq!(beam_rule(&obstacle_grid, rising_right, Some(EdgeSide::Right)), CellRuling::ending(ReachLayerMask::ON_ELEVATION), "wall ramp rising along the lane");
         for side in [EdgeSide::Left, EdgeSide::Top, EdgeSide::Bottom] {
-            assert_eq!(beam_step(&obstacle_grid, rising_right, side), RayStep::BLOCKED, "wall ramp met moving {side:?}");
+            assert_eq!(beam_rule(&obstacle_grid, rising_right, Some(side)), CellRuling::BLOCKED, "wall ramp met moving {side:?}");
         }
     }
 
     #[test]
-    fn beam_lane_counts_crossed_cells_and_ends_on_a_rising_ramp() {
+    fn beam_lane_runs_continuously_and_ends_at_walls() {
         let mut obstacle_grid = ObstacleGrid::new_with_size(BOUNDS);
         // A 3×3 tower spanning (10, 14)..=(12, 16); its right lane runs along y = 15 from x = 13.
         let area = GridArea::new(GridCoords::new(10, 14).at(AltitudeLevel::OnGround), GridImprint::square(3));
         let at = |x| GridCoords::new(x, 15);
         obstacle_grid.excavate(at(14), ExcavationShape::Pit);
+        obstacle_grid.excavate(at(15), ExcavationShape::Shaped(ramp(EdgeSide::Left)));
         wall(&mut obstacle_grid, at(16), ramp(EdgeSide::Right));
         // A wall on the left lane, two cells out.
         wall(&mut obstacle_grid, GridCoords::new(8, 15), StructureShape::default());
-        let range = AreaRange { range_type: RangeType::Lanes(EdgeSides::ALL), area, min: 0., max: 6. };
-        let mut reach = Reach::default();
-        reach.rebuild(&obstacle_grid).fill_rays(range, beam_step).finish();
+        let source = ReachSource::new(ReachShape::Lanes(EdgeSides::ALL), 0., 6., ReachRule::PerCell(beam_rule));
+        let reach = Reach::new(source, area, &obstacle_grid);
 
-        assert!(reach.cell(at(13)).is_in_reach_on(AltitudeLevel::OnGround));
-        assert!(!reach.cell(at(14)).is_in_reach(), "pit passed over");
-        assert_eq!(reach.cell(at(15)).distance, 3., "the pit counts toward the length");
+        for (x, distance) in [(13, 1.), (14, 2.), (15, 3.)] {
+            let cell = reach.cell(at(x));
+            assert_eq!(cell.layers, ReachLayerMask::ON_GROUND, "ground height at x = {x}");
+            assert_eq!(cell.distance, distance);
+        }
         let ramp_cell = reach.cell(at(16));
-        assert!(ramp_cell.is_in_reach_on(AltitudeLevel::OnElevation) && !ramp_cell.is_in_reach_on(AltitudeLevel::OnGround));
+        assert_eq!(ramp_cell.layers, ReachLayerMask::ON_ELEVATION);
         assert!(ramp_cell.edge && ramp_cell.distance == 4.);
         assert!(!reach.cell(at(17)).is_in_reach(), "the rising ramp ends the beam");
 
         assert!(reach.cell(at(9)).is_in_reach() && reach.cell(at(9)).edge, "last cell before the wall");
         assert!(!reach.cell(at(8)).is_in_reach() && !reach.cell(at(7)).is_in_reach(), "the wall ends the beam before it");
-
-        assert_eq!(reach.cell(GridCoords::new(11, 22)).distance, 6., "open lane runs its full length");
-        assert!(!reach.cell(GridCoords::new(11, 23)).is_in_reach());
-        assert!(!reach.cell(GridCoords::new(13, 16)).is_in_reach(), "off every lane");
     }
 }

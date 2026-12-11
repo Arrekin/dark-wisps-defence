@@ -14,7 +14,7 @@ use bevy::{
 };
 use nanorand::Rng;
 
-use almanach::{BuildingInfo, prelude::*};
+use almanach::{AttackRangeInfo, BuildingInfo, prelude::*};
 use alteration::{
     effects::prelude::*,
     modifiers::prelude::*,
@@ -23,6 +23,7 @@ use buildings::prelude::*;
 use game_core::prelude::*;
 use grids::placement::{PlaceRequest, PlaceResult, PlacementObject, PlacementSession};
 use hud::prelude::{IndicatorDisplay, IndicatorType, Indicators};
+use indexes::reach::{ReachRule, ReachShape};
 use logging::prelude::*;
 use persistence::prelude::*;
 use resources::prelude::*;
@@ -105,7 +106,7 @@ impl BuilderTowerNapalmBattery {
             sprite: asset_server.load("buildings/tower_rocket_launcher.png"),
             top_sprite: Some(asset_server.load("buildings/tower_rocket_launcher_top.png")),
             grid_imprint: GridImprint::square(3),
-            attack_range: AttackRangeType(RangeType::Cells).into(),
+            attack_range: Some(AttackRangeInfo::new(ReachShape::Cells, ReachRule::TOP_LEVEL)),
             cost: vec![ResourceAmount::new(ResourceType::DarkOre, 350)],
             baseline: ModifierContributions::from([
                 (ModifierType::MaxIntegrityPoints, 100.),
@@ -155,7 +156,7 @@ impl BuilderTowerNapalmBattery {
 
         commands.entity(entity)
             .remove::<BuilderTowerNapalmBattery>()
-            .insert_some(building_info.attack_range)
+            .insert_some(building_info.reach_source())
             .insert_some(builder.integrity_points)
             .insert_some(builder.disabled_by_player)
             .insert_some(builder.shooting_timer.clone())
