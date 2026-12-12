@@ -53,6 +53,7 @@ impl BuildingType {
                 TowerType::NapalmBattery => 9,
                 TowerType::Laser => 10,
                 TowerType::Sunlance => 11,
+                TowerType::Lamp => 12,
             },
         }
     }
@@ -72,6 +73,7 @@ pub enum TowerType {
     Crucible,
     Laser,
     Sunlance,
+    Lamp,
 }
 
 #[derive(Component, Copy, Clone, Debug, PartialEq, Eq, Hash, EnumString, EnumIter, AsRefStr, Deserialize)]

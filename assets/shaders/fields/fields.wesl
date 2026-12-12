@@ -26,6 +26,7 @@ struct FieldShape {
 // Mirrors `FieldType` in fields/src/field.rs.
 const FIELD_FORCE: u32 = 0u;
 const FIELD_CRUCIBLE: u32 = 1u;
+const FIELD_LAMP: u32 = 2u;
 
 const NO_FIELD: u32 = 0xffffffffu;
 

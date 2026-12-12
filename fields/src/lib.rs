@@ -42,5 +42,7 @@ pub mod field_types;
 
 pub mod prelude {
     pub use super::field::{Field, FieldAffectable, FieldType};
-    pub use super::field_types::{BuilderCrucibleField, BuilderForceField, CrucibleField, ForceField};
+    pub use super::field_types::{
+        BuilderCrucibleField, BuilderForceField, BuilderLampField, CrucibleField, ForceField, LampField,
+    };
 }

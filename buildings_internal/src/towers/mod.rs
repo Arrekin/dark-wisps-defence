@@ -25,6 +25,7 @@ impl Plugin for TowersPlugin {
                 emitter::tower_inferno_fire::TowerInfernoFirePlugin,
                 field::tower_field::TowerFieldPlugin,
                 field::tower_crucible::TowerCruciblePlugin,
+                field::tower_lamp::TowerLampPlugin,
                 lob_preview::TowerLobPreviewPlugin,
             ));
     }

@@ -56,6 +56,7 @@ pub struct FieldAffectable {
 pub enum FieldType {
     Force,
     Crucible,
+    Lamp,
 }
 
 /// Radius and strength shared by all fields. The entity's `Transform` sets its centre.

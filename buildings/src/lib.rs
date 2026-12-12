@@ -71,6 +71,10 @@ pub struct TowerField;
 pub struct TowerCrucible;
 
 #[derive(Component)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Lamp))]
+pub struct TowerLamp;
+
+#[derive(Component)]
 #[require(Tower, BuildingType = BuildingType::Tower(TowerType::Flamethrower), AttackDamage, AutoTarget::WISPS)]
 pub struct TowerFlamethrower;
 
@@ -124,6 +128,7 @@ pub mod prelude {
         TowerField,
         TowerFlamethrower,
         TowerInferno,
+        TowerLamp,
         TowerLaser,
         TowerNapalmBattery,
         TowerRocketLauncher,
