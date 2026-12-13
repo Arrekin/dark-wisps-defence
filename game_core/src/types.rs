@@ -40,25 +40,13 @@ impl BuildingType {
             Self::MiningComplex => 3,
             Self::ExplorationCenter => 4,
             Self::Forge => 5,
-            Self::Tower(tower_type) => 32 + match tower_type {
-                TowerType::Blaster => 0,
-                TowerType::Cannon => 1,
-                TowerType::RocketLauncher => 2,
-                TowerType::Emitter => 3,
-                TowerType::Field => 4,
-                TowerType::Flamethrower => 5,
-                TowerType::BlazeMortar => 6,
-                TowerType::Inferno => 7,
-                TowerType::Crucible => 8,
-                TowerType::NapalmBattery => 9,
-                TowerType::Laser => 10,
-                TowerType::Sunlance => 11,
-                TowerType::Lamp => 12,
-            },
+            Self::Tower(tower_type) => 32 + tower_type as u32,
         }
     }
 }
 
+/// Variant order determines each tower's GPU index (see [`BuildingType::gpu_index`]);
+/// keep in sync with `TOWER_*` in `assets/shaders/grids/obstacles.wesl`.
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash, EnumIter, Deserialize)]
 pub enum TowerType {
     Blaster,
@@ -73,6 +61,7 @@ pub enum TowerType {
     Crucible,
     Laser,
     Sunlance,
+    Starwell,
     Lamp,
 }
 

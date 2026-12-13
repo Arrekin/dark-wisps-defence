@@ -172,6 +172,9 @@ pub enum ZDepth {
     ProjectileUnder,
     Projectile,
     FireballBody,
+    /// Starwell scene-grading overlay, displacement pinch, and rising stars; placed in
+    /// `Band::Placement` so its snapshot captures all world layers below it.
+    StarwellLight,
     // Keep the placement ghost above the map and its validity overlay above the ghost.
     GridPlacerGhost,
     GridPlacer,
@@ -218,6 +221,7 @@ impl ZDepth {
             | Self::ProjectileUnder
             | Self::Projectile
             | Self::FireballBody
+            | Self::StarwellLight
             | Self::GridPlacerGhost
             | Self::GridPlacer
             | Self::VoidSeaShadow
@@ -275,7 +279,8 @@ impl ZDepth {
             | Self::ProjectileUnder
             | Self::Projectile
             | Self::FireballBody => Band::Air,
-            Self::GridPlacerGhost
+            Self::StarwellLight
+            | Self::GridPlacerGhost
             | Self::GridPlacer
             | Self::VoidSeaShadow
             | Self::VoidSea => Band::Placement,

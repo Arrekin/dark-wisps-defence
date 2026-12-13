@@ -1,13 +1,12 @@
 //! # Lamp Field
 //!
-//! Lamp towers spawn lamp fields through `BuilderLampField`. A lamp field claims space like any
-//! field and has no effect on what enters it.
+//! Spawns [`LampField`] entities via [`BuilderLampField`]. Like other fields, a lamp field claims
+//! territory in the shared field index; gameplay effects are not implemented yet.
 //!
-//! Each `LampField` carries a `LampFieldLight`: a shell of rays around the lamp carrying flares
-//! outward, and a glow rising from the rim and every seam. The shader uses the shared field index
-//! to clip to the field's territory, while adjusting the outer rim for terrain height
-//! (`assets/shaders/visuals/terrain_rim.wesl`). The light is painted, so the field entity's scale
-//! sets the size of its quad.
+//! Each field carries a [`LampFieldLight`] visual (radial ray shell + boundary rim/seam glow).
+//! The shader clips to owned territory via the shared field index and adapts the outer rim to
+//! terrain elevation (`assets/shaders/visuals/terrain_rim.wesl`). Because it renders in the paint
+//! pass (`LaneParts::PAINT`), the entity's `Transform` scale sizes its quad.
 
 use bevy::{prelude::*, reflect::TypePath, render::render_resource::{BlendState, ShaderType}};
 
@@ -35,8 +34,8 @@ impl Plugin for LampFieldPlugin {
 }
 
 // Light
-/// Reach of the glow past the rim over unclaimed ground, in world pixels. Mirrors `OUTER_REACH` in
-/// `assets/shaders/fields/lamp_field.wesl`.
+/// Spill-glow margin beyond the outer rim over unclaimed ground, in world pixels.
+/// Mirrors `OUTER_REACH` in `assets/shaders/fields/lamp_field.wesl`.
 const OUTER_REACH: f32 = 5.;
 
 fn on_builder_add_spawn_lamp_field(

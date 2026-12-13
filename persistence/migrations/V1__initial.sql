@@ -224,6 +224,11 @@ CREATE TABLE IF NOT EXISTS tower_infernos (
     FOREIGN KEY(id) REFERENCES entities(id)
 );
 
+CREATE TABLE IF NOT EXISTS tower_starwells (
+    id INTEGER PRIMARY KEY,
+    FOREIGN KEY(id) REFERENCES entities(id)
+);
+
 CREATE TABLE IF NOT EXISTS tower_fields (
     id INTEGER PRIMARY KEY,
     FOREIGN KEY(id) REFERENCES entities(id)

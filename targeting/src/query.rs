@@ -40,6 +40,11 @@ impl TargetQuery<'_, '_> {
         self.target_grid.nearest_in_reach(reach, kinds, |target| self.candidate(reach, target))
     }
 
+    /// Returns up to `count` targets of `kinds` in `reach`, nearest first.
+    pub fn nearest_in_reach_up_to(&self, reach: &Reach, kinds: TargetKinds, count: usize) -> Vec<Candidate> {
+        self.target_grid.nearest_in_reach_up_to(reach, kinds, count, |target| self.candidate(reach, target))
+    }
+
     /// Returns `true` if any target of `kinds` is in `reach`.
     pub fn any_in_reach(&self, reach: &Reach, kinds: TargetKinds) -> bool {
         match reach.contour {

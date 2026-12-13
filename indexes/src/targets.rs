@@ -197,6 +197,40 @@ impl TargetGrid {
         nearest
     }
 
+    /// Returns up to `count` accepted results for targets of `kinds` in `reach`, ordered nearest
+    /// first with ties broken by iteration order. Multi-cell entities appear at most once, at
+    /// their nearest accepted cell.
+    ///
+    /// Stops once remaining chunks cannot beat the farthest kept target, and only invokes
+    /// `accept` for candidates closer than the current cutoff (and closer than any prior entry
+    /// for the same entity).
+    pub fn nearest_in_reach_up_to<T>(
+        &self,
+        reach: &Reach,
+        kinds: TargetKinds,
+        count: usize,
+        mut accept: impl FnMut(ReachedTarget) -> Option<T>,
+    ) -> Vec<T> {
+        if count == 0 { return Vec::new(); }
+        let mut nearest: Vec<(f32, Entity, T)> = Vec::with_capacity(count);
+        // Distance threshold a candidate must beat to enter the top `count`.
+        let bound = |nearest: &[(f32, Entity, T)]| nearest.get(count - 1).map_or(f32::INFINITY, |&(distance, ..)| distance);
+        for chunk in reach.chunks.iter() {
+            if chunk.min_distance >= bound(&nearest) { break; }
+            for target in self.in_reach_chunk(reach, chunk, kinds) {
+                if target.distance >= bound(&nearest) { continue; }
+                let kept = nearest.iter().position(|&(_, entity, _)| entity == target.entity);
+                if let Some(index) = kept && nearest[index].0 <= target.distance { continue; }
+                let Some(value) = accept(target) else { continue; };
+                if let Some(index) = kept { nearest.remove(index); }
+                let index = nearest.partition_point(|&(distance, ..)| distance <= target.distance);
+                nearest.insert(index, (target.distance, target.entity, value));
+                nearest.truncate(count);
+            }
+        }
+        nearest.into_iter().map(|(.., value)| value).collect()
+    }
+
     /// Returns `true` if any target of `kinds` occupies any cell in `reach` (including edge cells).
     pub fn any_in_reach(&self, reach: &Reach, kinds: TargetKinds) -> bool {
         reach.chunks.iter().any(|chunk| {
@@ -406,6 +440,14 @@ mod tests {
         let second = grid.nearest_in_reach(&reach, TargetKinds::WISP, |target| (target.entity != near).then_some(target)).expect("second wisp");
         assert_eq!(second.entity, far);
         assert_eq!(grid.nearest_in_reach(&reach, TargetKinds::WISP, |_| None::<ReachedTarget>), None);
+
+        let nearest_entities = |kinds, count| grid.nearest_in_reach_up_to(&reach, kinds, count, Some).into_iter().map(|target| target.entity).collect::<Vec<_>>();
+        assert_eq!(nearest_entities(TargetKinds::WISP, 1), vec![near]);
+        assert_eq!(nearest_entities(TargetKinds::WISP, 5), vec![near, far]);
+        assert_eq!(nearest_entities(TargetKinds::WISP, 0), Vec::<Entity>::new());
+        assert_eq!(nearest_entities(TargetKinds::ALL, 5), vec![near, building, far]);
+        let without_near = grid.nearest_in_reach_up_to(&reach, TargetKinds::WISP, 1, |target| (target.entity != near).then_some(target.entity));
+        assert_eq!(without_near, vec![far]);
 
         grid.remove(near_area, near);
         grid.remove(far_area, far);

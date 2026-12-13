@@ -146,7 +146,11 @@ Emits waves spreading in all directions. Deals no damage; applies Brittle effect
 	- **Feeding** - draws heat out of nearby Fire wisps to charge faster, draining their essence. The flash then heals them, since same essence restores the innate one.
 	- Hooks TBD.
 - **Water → Tide Bell** - Each pulse is a real water wave rolling outward. It displaces wisps as it passes, briefly slows them, and instantly applies **Wet**. Hooks TBD.
-- **Light → Lightbearer** - Gives light to the wisps inside. The tower switches on like a lamp, filling its range with diffused light, then switches off - a single on/off, never a flicker. While lit, it locks onto every wisp inside with an additional lock-on visual; after a moment the light fades and all locked targets become **Radiant**. Wisps that leave the light before the lock completes escape, so keeping wisps in range pays off. Hooks TBD. -> disucss rework: area that grows in luminosity, then higlights wisps giving them light.
+- **Light → Starwell** - When a wisp enters its range, the tower gathers light across the area and releases it into the wisps inside. At discharge, up to 16 wisps nearest the tower absorb the light and become **Radiant**; wisps that leave before discharge escape, rewarding slows and crowd control.
+	- **Charging** - the area overexposes rather than being covered by a separate glow: terrain, walls, and buildings inside brighten and lose colour, then sharpen into high-contrast black and white with bright edges as the charge peaks. Wisps inside remain unaffected by the overexposure. Above the area, stars ignite one by one and rise toward the camera, growing larger as they climb; ignition rate and climb speed accelerate near full charge, telegraphing the discharge.
+	- **Discharge** - all stars pause for a beat, then streak along curved comet paths into the nearest wisp, with a few stragglers arriving late. Air pinches inward around each receiving wisp as it flares. The drained area briefly darkens below normal brightness before recovering.
+	- If no wisps remain in range when the charge finishes (or the tower goes offline mid-charge), the stars sink back down and fade out, and the area returns to normal colour without darkening.
+	- Hooks TBD.
 
 ## Tower Field
 Constant field applying slow effect. When modified beyond base level its main identity is to provide constant essence pressure to speed up Overdrives. 

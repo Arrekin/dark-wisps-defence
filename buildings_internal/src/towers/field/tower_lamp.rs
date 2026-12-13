@@ -1,11 +1,10 @@
 //! # Lamp Tower
 //!
-//! The Field tower's light evolution: a lamp shining over the area its field owns. It generates a
-//! `LampField`, which shares space with every other field.
+//! Light evolution of the Field tower. Spawns a [`LampField`] that competes for territory with
+//! other fields, plus a [`LampBulb`] child entity drawn over the tower sprite.
 //!
-//! The tower's bulb is a `LampBulb` child drawn over the sprite, lit while the tower is
-//! operational. It records whether it is lit and the game-clock instants it last switched on and
-//! off, and the shader plays its warm-up flicker or its cooling from them.
+//! `LampBulb` tracks operational state and on/off [`GameClock`] timestamps so the bulb shader
+//! drives its warm-up flicker and cool-down ember purely on the GPU.
 
 use bevy::{
     prelude::*,
@@ -62,8 +61,8 @@ impl Plugin for TowerLampPlugin {
 const FIELD_RANGE_CELLS: f32 = 7.5;
 
 // Bulb
-/// Bulb quad size over the sprite's, so its light spills past the sprite. Mirrors `QUAD_SCALE` in
-/// `assets/shaders/towers/lamp/bulb.wesl`.
+/// Bulb quad scale relative to the tower sprite, giving light room to spill past the sprite bounds.
+/// Mirrors `QUAD_SCALE` in `assets/shaders/towers/lamp/bulb.wesl`.
 const BULB_QUAD_SCALE: f32 = 2.;
 
 #[derive(Component, SSS)]
@@ -217,17 +216,18 @@ impl BuilderTowerLamp {
 
 // ── Bulb ───────────────────────────────────────────────────────────────────────────────
 
-/// The lamp's glowing ball and the light it throws over the tower. Child of `TowerLamp`, hidden
-/// until the tower first works. Field order and types mirror `Instance` in
-/// `assets/shaders/towers/lamp/bulb.wesl`.
+/// Glowing core and spill light drawn as a child of [`TowerLamp`]. Starts `Visibility::Hidden`
+/// until the tower first becomes operational so an unpowered tower does not render a cooling ember.
+///
+/// Field layout mirrors `Instance` in `assets/shaders/towers/lamp/bulb.wesl`.
 #[derive(Component, ShaderType, TypePath, Clone, Default)]
 #[require(ZDepth::BuildingEffect, DrawLevel::OnGround)]
 pub(crate) struct LampBulb {
-    /// Game clock instant the bulb last switched on.
+    /// Game-clock timestamp when the bulb last switched on.
     switched_on: ClockInstant,
-    /// Game clock instant the bulb last switched off.
+    /// Game-clock timestamp when the bulb last switched off.
     switched_off: ClockInstant,
-    /// 1 while the tower works, 0 otherwise.
+    /// `1` while the tower is operational, `0` otherwise.
     lit: u32,
     seed: f32,
 }
@@ -247,14 +247,14 @@ impl LaneVisual for LampBulb {
     const LOOK: &'static str = "shaders::towers::lamp::bulb";
     type Material = LampBulbMaterial;
 
-    /// Premultiplied alpha: the lit core covers the sprite's orb (`alpha > 0`) while the glow adds
-    /// light (`alpha = 0`).
+    /// Premultiplied alpha lets a single pass both mask the sprite's dark orb (`alpha > 0`)
+    /// and add pure light (`alpha = 0`).
     fn blend() -> BlendState {
         BlendState::PREMULTIPLIED_ALPHA_BLENDING
     }
 }
 
-/// Shared tower sprite the bulb lights.
+/// Supplies the tower sprite texture to the bulb shader for metallic spill lighting.
 #[derive(Asset, AsBindGroup, TypePath, Clone, Default)]
 pub(crate) struct LampBulbMaterial {
     #[texture(1)]
@@ -263,7 +263,7 @@ pub(crate) struct LampBulbMaterial {
 }
 impl MaterialExtension2d for LampBulbMaterial {}
 
-/// Sets the tower sprite used by the shared bulb material.
+/// Populates the shared bulb material with the Lamp tower sprite from the almanach.
 fn set_lamp_bulb_sprite(
     registrations: Res<AlmanachRegistrations>,
     bulb_material: Res<LaneMaterialHandle<LampBulb>>,

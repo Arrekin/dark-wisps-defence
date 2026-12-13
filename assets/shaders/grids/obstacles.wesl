@@ -63,12 +63,13 @@ const TOWER_EMITTER: u32 = 35u;
 const TOWER_FIELD: u32 = 36u;
 const TOWER_FLAMETHROWER: u32 = 37u;
 const TOWER_BLAZE_MORTAR: u32 = 38u;
-const TOWER_INFERNO: u32 = 39u;
-const TOWER_CRUCIBLE: u32 = 40u;
-const TOWER_NAPALM_BATTERY: u32 = 41u;
+const TOWER_NAPALM_BATTERY: u32 = 39u;
+const TOWER_INFERNO: u32 = 40u;
+const TOWER_CRUCIBLE: u32 = 41u;
 const TOWER_LASER: u32 = 42u;
 const TOWER_SUNLANCE: u32 = 43u;
-const TOWER_LAMP: u32 = 44u;
+const TOWER_STARWELL: u32 = 44u;
+const TOWER_LAMP: u32 = 45u;
 
 // Returns the cell, or OFF_MAP_CELL outside the map.
 fn obstacle_cell_at(coords: vec2<i32>) -> ObstacleCell {

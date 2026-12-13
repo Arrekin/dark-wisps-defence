@@ -91,6 +91,10 @@ pub struct TowerBlazeMortar;
 pub struct TowerInferno;
 
 #[derive(Component)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Starwell), AttackSpeed, TowerShootingTimer)]
+pub struct TowerStarwell;
+
+#[derive(Component)]
 #[require(Tower, BuildingType = BuildingType::Tower(TowerType::NapalmBattery), AttackSpeed, TowerShootingTimer, LobPreview, AutoTarget::WISPS)]
 pub struct TowerNapalmBattery;
 
@@ -133,6 +137,7 @@ pub mod prelude {
         TowerNapalmBattery,
         TowerRocketLauncher,
         TowerShootingTimer,
+        TowerStarwell,
         TowerSunlance,
     };
 }

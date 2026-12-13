@@ -1,11 +1,9 @@
-// Lamp field light, marking the field's territory in two parts:
-// - The shell: the outer shell of the bulb's rays, standing on a sphere around the lamp, long where
-//   they lie near the ground and short where they rise toward the eye, carrying spindle flares
-//   outward. They fade over the tower and before the boundary.
-// - The rise: a glow rising from the rim and every seam up a dome of the field's radius,
-//   brightest at the boundary and fading as it climbs, so it marks where the territory ends. It is
-//   painted by height on the dome, so it packs tight at the edge, where the dome rises steeply, and
-//   thins inward.
+// Lamp field light visual, marking owned territory in two additive layers:
+// - Ray shell: outer `ray_shell` around the tower, faded over the tower body and before the
+//   territory boundary.
+// - Boundary rise: a crisp foot line and dome-height-mapped glow along the outer rim and seams
+//   with neighboring fields. Evaluating falloff against dome height `sqrt(2rd - d²)` naturally
+//   compresses the glow at the steep edge and stretches it softly inward.
 
 import bevy_sprite_render::mesh2d::{vertex_output::VertexOutput, view_bindings::globals};
 import package::shaders::common::core::CELL_SIZE;
@@ -17,22 +15,17 @@ import package::shaders::visuals::terrain_rim::{pit_reach_at, terrain_rim, top_s
 struct Instance {
     radius: f32,
     progress: f32,
-    // Index slot containing the field's centre and current radius.
+    // Index slot containing the field's center and current radius.
     slot: u32,
 };
 
-// Where a point lies relative to the field's territory:
-// - `mine`: the field owns the point.
-// - `other_owner`: another field owns the point.
-// - `rim`: distance in world px to the terrain-adjusted outer rim, positive inside.
-// - `seam`: distance to the nearest seam with a neighbouring field, or a large value.
-// - `offset`: from the field's centre to the point.
+// Point classification relative to this field's territory.
 struct Place {
-    mine: bool,
-    other_owner: bool,
-    rim: f32,
-    seam: f32,
-    offset: vec2<f32>,
+    mine: bool,          // inside this field's owned territory
+    other_owner: bool,   // owned by another field
+    rim: f32,            // signed distance to terrain-adjusted outer rim, world px (>0 inside)
+    seam: f32,           // distance to nearest shared seam with a neighbor (1e9 if none), world px
+    offset: vec2<f32>,   // vector from field center to point, world px
 };
 
 fn place_of(world_position: vec2<f32>, field: Instance, shape: FieldShape) -> Place {
@@ -47,45 +40,45 @@ fn place_of(world_position: vec2<f32>, field: Instance, shape: FieldShape) -> Pl
     return Place(edge > 0.0, false, rim, boundary.first.distance, offset);
 }
 
-// The field index finds a neighbour's seam only within `FIELD_INDEX_MARGIN` (one cell, in
-// indexes/src/fields.rs) of that neighbour's area, so light measured from a seam must end
-// within `SEAM_REACH` of it, or it steps where the index's cells change.
+// The field index only tracks neighbor seams within `FIELD_INDEX_MARGIN` (one cell, in
+// indexes/src/fields.rs), so seam-driven glow must fade to zero by `SEAM_REACH` to avoid
+// hard steps at cell boundaries.
 const SEAM_REACH: f32 = 28.0;
 
-// Rays fade over the tower's body, which its bulb lights.
-const TOWER_REACH: f32 = 44.0;   // px from the centre, inside the Field sprite's arms
+// Inner fade radius so field rays clear the tower sprite (lit by `bulb.wesl`), px.
+const TOWER_REACH: f32 = 44.0;
 
-// Colour, in linear light
+// Linear light palette
 const WHITE: vec3<f32> = vec3<f32>(1.0, 0.97, 0.9);
 const GOLD: vec3<f32> = vec3<f32>(1.0, 0.86, 0.62);
 const IVORY: vec3<f32> = vec3<f32>(0.82, 0.87, 1.0);
 const ICE: vec3<f32> = vec3<f32>(0.6, 0.8, 1.0);
 
-// Outer shell, sized in fractions of the field's radius
-const SHELL_RADIUS: f32 = 0.62;    // where the rays stand
-const REACH: f32 = 0.12;           // a ray's reach past the shell along its direction
-const CAMERA: f32 = 2.2;           // above the lamp, for how rising rays swell
+// Outer ray shell (fractions of field radius unless noted)
+const SHELL_RADIUS: f32 = 0.62;    // hemisphere origin radius
+const REACH: f32 = 0.12;           // 3D ray length past the hemisphere
+const CAMERA: f32 = 2.2;           // virtual camera height for perspective scaling
 const BODY_GAIN: f32 = 0.14;
 const CORE_GAIN: f32 = 0.2;
-const TIP_SHIFT: f32 = 0.8;        // toward ice-blue at the rays' tips
-const BEAM_END: f32 = 22.0;        // px inside the rim where rays have faded out; seams cut them
+const TIP_SHIFT: f32 = 0.8;        // blend toward ICE at ray tips
+const BEAM_END: f32 = 22.0;        // inward fade distance from the outer rim, px (seams clip hard)
 
-// Rise
-const LINE_GAIN: f32 = 0.5;        // the crisp foot line along the boundary
-const LINE_WIDTH: f32 = 0.9;       // px
-const RISE_GAIN: f32 = 0.6;        // the glow at the boundary
-const RISE_FADE: f32 = 22.0;       // px of height over which the glow fades as it climbs
-const EDGE_ON: f32 = 6.0;          // px of height over which the brighter edge-on foot fades
-const EDGE_ON_GAIN: f32 = 1.2;     // extra glow at the foot, where the dome is seen edge-on
-const SEAM_SHARE: f32 = 0.8;       // seam glows relative to the rim's
-const RIM_SOFTNESS: f32 = 0.6;     // px the foot line carries on past the rim, smoothing its edge
-const REACH_CLEARANCE: f32 = 10.0; // px from a neighbouring field's rim within which the rim stops widening over pits
-const TOP_BLEND: f32 = 8.0;        // px around walls and buildings over which the glow eases into their stepped rim
-const OUTER_GLOW: f32 = 0.12;      // light past the rim over unclaimed ground
-const OUTER_REACH: f32 = 5.0;      // px; mirrors `OUTER_REACH` in fields_internal/src/lamp_field.rs
+// Boundary rise
+const LINE_GAIN: f32 = 0.5;        // crisp foot-line intensity along the boundary
+const LINE_WIDTH: f32 = 0.9;       // foot-line Gaussian width, px
+const RISE_GAIN: f32 = 0.6;        // base boundary glow intensity
+const RISE_FADE: f32 = 22.0;       // dome-height decay constant for the boundary glow, px
+const EDGE_ON: f32 = 6.0;          // dome-height decay constant for the edge-on foot boost, px
+const EDGE_ON_GAIN: f32 = 1.2;     // extra glow multiplier near height 0 where the dome is edge-on
+const SEAM_SHARE: f32 = 0.8;       // seam glow intensity relative to the outer rim
+const RIM_SOFTNESS: f32 = 0.6;     // outward Gaussian anti-aliasing width past the rim, px
+const REACH_CLEARANCE: f32 = 10.0; // distance from a neighbor's rim over which pit widening tapers off, px
+const TOP_BLEND: f32 = 8.0;        // blend distance around walls/buildings to smooth their stepped rim, px
+const OUTER_GLOW: f32 = 0.12;      // spill glow intensity outside the rim over unclaimed ground
+const OUTER_REACH: f32 = 5.0;      // spill glow cutoff, px; mirrors `OUTER_REACH` in fields_internal/src/lamp_field.rs
 
-// The rim's inward step over walls and buildings at `world_position`, easing in over `TOP_BLEND`
-// px around them, so light measured from it bends smoothly where the rim steps.
+// Smooths the discrete inward rim shift over walls and buildings across a `TOP_BLEND`-px border
+// so boundary glow bends instead of stepping sharply.
 fn eased_top_shift(world_position: vec2<f32>) -> f32 {
     let cell = vec2<i32>(floor(world_position / CELL_SIZE));
     var shift = 0.0;
@@ -102,8 +95,8 @@ fn eased_top_shift(world_position: vec2<f32>) -> f32 {
     return shift;
 }
 
-// How far the rim widens over a pit at `world_position`: the terrain's reach, eased away within
-// `REACH_CLEARANCE` of a neighbouring field's rim so two widened rims meet where their seam starts.
+// Pit-widening reach at `world_position`, tapered to zero within `REACH_CLEARANCE` of a
+// neighbor's rim so adjacent widened rims meet cleanly at their seam.
 fn clear_reach(world_position: vec2<f32>, slot: u32) -> f32 {
     let reach = pit_reach_at(world_position);
     if reach <= 0.0 {
@@ -118,15 +111,14 @@ fn clear_reach(world_position: vec2<f32>, slot: u32) -> f32 {
     return reach * smoothstep(0.0, REACH_CLEARANCE, to_other_rim);
 }
 
-// The glow at a point under a dome, and the dome's height there.
+// Boundary glow intensity and dome height at a point inside the rim.
 struct Rise {
     glow: f32,
     height: f32,
 };
 
-// The glow `distance` px inside a boundary of a dome of `radius`, with its foot line `line_at` px
-// inside the boundary's exact edge. A point `distance` inside sits under the dome at height
-// sqrt(2 r d - d²), which the glow is painted by.
+// Computes boundary glow using smoothed distance `distance` for dome height `sqrt(2rd - d²)`
+// and exact distance `line_at` for the crisp foot line.
 fn rise(distance: f32, line_at: f32, radius: f32) -> Rise {
     let line = LINE_GAIN * exp(-line_at * line_at / (LINE_WIDTH * LINE_WIDTH));
     let d = clamp(distance, 0.0, radius);
@@ -149,15 +141,14 @@ fn look(mesh: VertexOutput, field: Instance) -> vec4<f32> {
     let unfold = pow(field.progress, 0.6);
     let distance_from_center = length(place.offset);
     let dome_radius = shape.current_radius;
-    // The glow follows the circle, widened over pits and eased in over walls; the foot line
-    // follows the exact rim.
+    // Glow follows the smoothed rim (pit-widened, wall-eased); the foot line tracks the exact rim.
     let reach = clear_reach(world_position, field.slot);
     let exact_rim = terrain_rim(world_position, dome_radius - distance_from_center, reach);
     let eased_rim = dome_radius - distance_from_center + reach - eased_top_shift(world_position);
     if !place.mine {
-        // Over pits the dome reaches past the territory down to its widened rim, and glows there
-        // as inside. Past the rim, stepped over walls and widened over pits, the foot line
-        // carries on briefly, so its edge is smooth.
+        // Unclaimed ground outside owned territory: pit-widened extensions still sit inside
+        // `exact_rim` and render the normal dome rise; beyond `exact_rim`, render the softened
+        // rim edge and faint spill glow.
         if exact_rim > 0.0 {
             return vec4<f32>(WHITE * rise(eased_rim, exact_rim, dome_radius).glow * unfold, 0.0);
         }
@@ -167,7 +158,7 @@ fn look(mesh: VertexOutput, field: Instance) -> vec4<f32> {
         return vec4<f32>((WHITE * edge + mix(GOLD, ICE, 0.5) * glow) * unfold, 0.0);
     }
 
-    // The outer shell of rays, faded over the tower and before the rim.
+    // Outer ray shell, faded out over the tower body and before the outer rim.
     let past_tower = smoothstep(TOWER_REACH, 1.5 * TOWER_REACH, distance_from_center);
     let window = past_tower * smoothstep(0.0, BEAM_END, place.rim);
     let outer_shell = RayShell(
@@ -185,8 +176,7 @@ fn look(mesh: VertexOutput, field: Instance) -> vec4<f32> {
     let body = BODY_GAIN * (mix(IVORY, GOLD, 0.7) * rays.x + mix(GOLD, ICE, TIP_SHIFT) * rays.y);
     var light = body + mix(GOLD, vec3<f32>(1.0), 0.6) * CORE_GAIN * rays.z;
 
-    // The glow along the rim and every seam, measured from the nearer boundary so it turns the
-    // corner cleanly where a seam meets the rim.
+    // Boundary glow along rim and seams; taking min distance turns corners cleanly where a seam meets the rim.
     let on_seam = place.seam < place.rim;
     let boundary_rise = rise(min(eased_rim, place.seam), min(exact_rim, place.seam), dome_radius);
     let sheet = boundary_rise.glow * select(1.0, SEAM_SHARE, on_seam);
