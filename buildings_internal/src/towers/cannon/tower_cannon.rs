@@ -18,7 +18,7 @@ use states::prelude::*;
 use targeting::prelude::TargetLock;
 use weaponry::{lob::LobProfile, prelude::*};
 
-use crate::{common::*, towers::lob_preview::{TowerLobArcSystems, sync_lob_arc_with_predictive_aiming}};
+use crate::{common::*, towers::lob_preview::{TowerLobPreviewSystems, sync_lob_preview_with_predictive_aiming}};
 
 pub(crate) struct TowerCannonPlugin;
 impl Plugin for TowerCannonPlugin {
@@ -27,7 +27,7 @@ impl Plugin for TowerCannonPlugin {
         app
             .add_systems(Update, (
                 shoot_targets.after(TowerAimSystems).run_if(in_state(GameState::Running)),
-                sync_lob_arc_with_predictive_aiming::<TowerCannon>.in_set(TowerLobArcSystems),
+                sync_lob_preview_with_predictive_aiming::<TowerCannon>.in_set(TowerLobPreviewSystems),
             ))
             .add_observer(BuilderTowerCannon::on_builder_add_spawn_tower_cannon)
             .add_observer(on_tower_cannon_place_request_do_so)

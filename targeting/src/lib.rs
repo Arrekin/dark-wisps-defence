@@ -64,14 +64,24 @@ impl TargetLock {
 /// Opts a seeker into automatic single-target locking.
 ///
 /// Holds the current [`TargetLock`] while that target remains in [`Reach`]; otherwise locks onto
-/// the nearest eligible target matching `kinds`.
+/// the target of `kinds` that `pick` selects.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 #[require(TargetLock, Reach)]
 pub struct AutoTarget {
     pub kinds: TargetKinds,
+    pub pick: TargetPick,
 }
 impl AutoTarget {
-    pub const WISPS: Self = Self { kinds: TargetKinds::WISP };
+    pub const NEAREST_WISP: Self = Self { kinds: TargetKinds::WISP, pick: TargetPick::Nearest };
+    pub const RANDOM_WISP: Self = Self { kinds: TargetKinds::WISP, pick: TargetPick::Random };
+}
+
+/// How an [`AutoTarget`] seeker chooses among the eligible targets in its [`Reach`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TargetPick {
+    Nearest,
+    /// Every target has an equal chance.
+    Random,
 }
 
 /// Suspends targeting for this seeker (both [`AutoTarget`] and custom targeting systems) without

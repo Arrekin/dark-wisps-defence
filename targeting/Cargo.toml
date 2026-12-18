@@ -7,6 +7,7 @@ edition.workspace = true
 bevy = { workspace = true }
 game_core = { workspace = true }
 indexes = { workspace = true }
+nanorand = { workspace = true }
 
 [lints]
 workspace = true

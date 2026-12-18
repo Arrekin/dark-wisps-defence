@@ -47,15 +47,15 @@ impl ExplorationCenter {
 }
 
 #[derive(Component)]
-#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Blaster), AttackSpeed, AttackDamage, TowerShootingTimer, AutoTarget::WISPS)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Blaster), AttackSpeed, AttackDamage, TowerShootingTimer, AutoTarget::NEAREST_WISP)]
 pub struct TowerBlaster;
 
 #[derive(Component)]
-#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Cannon), AttackSpeed, AttackDamage, TowerShootingTimer, LobPreview, AutoTarget::WISPS)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Cannon), AttackSpeed, AttackDamage, TowerShootingTimer, LobPreview, AutoTarget::NEAREST_WISP)]
 pub struct TowerCannon;
 
 #[derive(Component)]
-#[require(Tower, BuildingType = BuildingType::Tower(TowerType::RocketLauncher), AttackSpeed, AttackDamage, TowerShootingTimer, AutoTarget::WISPS)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::RocketLauncher), AttackSpeed, AttackDamage, TowerShootingTimer, AutoTarget::NEAREST_WISP)]
 pub struct TowerRocketLauncher;
 
 #[derive(Component)]
@@ -75,15 +75,15 @@ pub struct TowerCrucible;
 pub struct TowerLamp;
 
 #[derive(Component)]
-#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Flamethrower), AttackDamage, AutoTarget::WISPS)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Flamethrower), AttackDamage, AutoTarget::NEAREST_WISP)]
 pub struct TowerFlamethrower;
 
 #[derive(Component)]
-#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Laser), AttackDamage, AutoTarget::WISPS)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Laser), AttackDamage, AutoTarget::NEAREST_WISP)]
 pub struct TowerLaser;
 
 #[derive(Component)]
-#[require(Tower, BuildingType = BuildingType::Tower(TowerType::BlazeMortar), AttackSpeed, AttackDamage, TowerShootingTimer, LobPreview, AutoTarget::WISPS)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::BlazeMortar), AttackSpeed, AttackDamage, TowerShootingTimer, LobPreview, AutoTarget::NEAREST_WISP)]
 pub struct TowerBlazeMortar;
 
 #[derive(Component)]
@@ -95,8 +95,12 @@ pub struct TowerInferno;
 pub struct TowerStarwell;
 
 #[derive(Component)]
-#[require(Tower, BuildingType = BuildingType::Tower(TowerType::NapalmBattery), AttackSpeed, TowerShootingTimer, LobPreview, AutoTarget::WISPS)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::NapalmBattery), AttackSpeed, TowerShootingTimer, LobPreview, AutoTarget::NEAREST_WISP)]
 pub struct TowerNapalmBattery;
+
+#[derive(Component)]
+#[require(Tower, BuildingType = BuildingType::Tower(TowerType::Skyflare), AttackSpeed, TowerShootingTimer, LobPreview, AutoTarget::RANDOM_WISP)]
+pub struct TowerSkyflare;
 
 /// Fires a beam along one of the four cardinal lanes.
 #[derive(Component)]
@@ -137,6 +141,7 @@ pub mod prelude {
         TowerNapalmBattery,
         TowerRocketLauncher,
         TowerShootingTimer,
+        TowerSkyflare,
         TowerStarwell,
         TowerSunlance,
     };

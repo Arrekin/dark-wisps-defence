@@ -16,7 +16,7 @@ use core::marker::PhantomData;
 use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::VisibilitySystems,
-    mesh::{MeshTag, MeshVertexBufferLayoutRef},
+    mesh::{Indices, MeshTag, MeshVertexBufferLayoutRef, PrimitiveTopology},
     prelude::*,
     reflect::TypePath,
     render::{
@@ -59,6 +59,11 @@ pub struct PaintMaterial<K: LaneVisual> {
     kind: PhantomData<K>,
 }
 impl<K: LaneVisual> Material2d for PaintMaterial<K> {
+    fn vertex_shader() -> ShaderRef {
+        if K::QUADS_PER_INSTANCE == 1 { return ShaderRef::Default; }
+        ShaderRef::Handle(entry_shader_id::<K>(PAINT_LANE))
+    }
+
     fn fragment_shader() -> ShaderRef {
         ShaderRef::Handle(entry_shader_id::<K>(PAINT_LANE))
     }
@@ -86,6 +91,8 @@ struct PaintLane<K: LaneVisual> {
     buffer: Handle<ShaderBuffer>,
     /// Keeps the look module loaded, so the generated entry shader can import it.
     _look: Handle<Shader>,
+    /// Keeps the module that places quads loaded, for kinds with several quads per instance.
+    _lane_quad: Option<Handle<Shader>>,
     /// One entry per slot handed out so far; freed slots keep stale data.
     instances: Vec<K>,
     free_slots: Vec<u32>,
@@ -139,6 +146,69 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {{
     )
 }
 
+/// Entry shader of a kind with several quads per instance. The vertex stage asks the look module for
+/// each quad and passes its index on to the fragment stage.
+fn quads_entry_shader_source<K: LaneVisual>() -> String {
+    format!(
+        "import bevy_sprite_render::mesh2d::functions::{{get_tag, get_world_from_local}};
+import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
+import package::shaders::common::lane_quad::lane_quad_vertex;
+import package::{look_module}::{{Instance, look, quad}};
+
+@group(2) @binding(0) var<storage, read> instances: array<Instance>;
+
+// Attributes of the mesh built by `quads_mesh` in visuals/src/paint_lane.rs.
+struct QuadVertex {{
+    @builtin(instance_index) instance_index: u32,
+    @location(0) position: vec3<f32>,
+    @location(2) quad_index: vec2<f32>,
+}};
+
+struct QuadVertexOutput {{
+    @builtin(position) position: vec4<f32>,
+    @location(0) world_position: vec4<f32>,
+    @location(1) uv: vec2<f32>,
+    @location(2) @interpolate(flat) instance_index: u32,
+    @location(3) @interpolate(flat) quad_index: u32,
+}};
+
+@vertex
+fn vertex(vertex: QuadVertex) -> QuadVertexOutput {{
+    let quad_index = u32(vertex.quad_index.x);
+    let z = get_world_from_local(vertex.instance_index)[3].z;
+    let placed = quad(quad_index, instances[get_tag(vertex.instance_index)]);
+    let corner = lane_quad_vertex(placed, sign(vertex.position.xy) * 0.5, z, vertex.instance_index);
+    return QuadVertexOutput(corner.position, corner.world_position, corner.uv, corner.instance_index, quad_index);
+}}
+
+@fragment
+fn fragment(in: QuadVertexOutput) -> @location(0) vec4<f32> {{
+    var mesh: VertexOutput;
+    mesh.position = in.position;
+    mesh.world_position = in.world_position;
+    mesh.world_normal = vec3<f32>(0.0, 0.0, 1.0);
+    mesh.uv = in.uv;
+    mesh.instance_index = in.instance_index;
+    return look(mesh, in.quad_index, instances[get_tag(in.instance_index)]);
+}}
+",
+        look_module = K::LOOK,
+    )
+}
+
+/// `quad_count` copies of a rectangle of `bounds`, which gives the mesh its extents. The sign of a
+/// vertex's position tells its corner, and U holds its quad's index.
+fn quads_mesh(bounds: Vec2, quad_count: u32) -> Mesh {
+    const CORNERS: [Vec2; 4] = [Vec2::new(-0.5, -0.5), Vec2::new(0.5, -0.5), Vec2::new(0.5, 0.5), Vec2::new(-0.5, 0.5)];
+    let positions: Vec<Vec3> = (0..quad_count).flat_map(|_| CORNERS.map(|corner| (corner * bounds).extend(0.))).collect();
+    let quad_indices: Vec<Vec2> = (0..quad_count).flat_map(|quad| [Vec2::new(quad as f32, 0.); 4]).collect();
+    let indices = (0..quad_count).flat_map(|quad| [0, 1, 2, 0, 2, 3].map(|corner| quad * 4 + corner)).collect();
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, quad_indices)
+        .with_inserted_indices(Indices::U32(indices))
+}
+
 fn init_paint_lane<K: LaneVisual>(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
@@ -147,8 +217,13 @@ fn init_paint_lane<K: LaneVisual>(
     mut buffers: ResMut<Assets<ShaderBuffer>>,
     mut materials: ResMut<Assets<LaneMaterial<K>>>,
 ) {
+    let (source, mesh) = if K::QUADS_PER_INSTANCE == 1 {
+        (entry_shader_source::<K>(), K::mesh())
+    } else {
+        (quads_entry_shader_source::<K>(), quads_mesh(K::quad_size(), K::QUADS_PER_INSTANCE))
+    };
     shaders
-        .insert(&entry_shader_id::<K>(PAINT_LANE), Shader::from_wesl(entry_shader_source::<K>(), format!("shaders/lanes/{}.wesl", K::LABEL)))
+        .insert(&entry_shader_id::<K>(PAINT_LANE), Shader::from_wesl(source, format!("shaders/lanes/{}.wesl", K::LABEL)))
         .expect("a uuid shader id is always valid");
     // Sized for one instance until the first spawn, since an empty buffer cannot be bound.
     let buffer = buffers.add(ShaderBuffer::with_size(K::min_size().get(), RenderAssetUsages::default()));
@@ -158,9 +233,10 @@ fn init_paint_lane<K: LaneVisual>(
     });
     commands.insert_resource(LaneMaterialHandle::<K>(material));
     commands.insert_resource(PaintLane::<K> {
-        mesh: meshes.add(K::mesh()),
+        mesh: meshes.add(mesh),
         buffer,
         _look: asset_server.load(look_asset_path::<K>()),
+        _lane_quad: (K::QUADS_PER_INSTANCE > 1).then(|| asset_server.load("shaders/common/lane_quad.wesl")),
         instances: Vec::new(),
         free_slots: Vec::new(),
         is_upload_needed: false,
@@ -205,7 +281,7 @@ fn upload_paint_instances<K: LaneVisual>(
         lane.write(tag.value, visual.clone());
     }
     let Some(bytes) = lane.take_upload() else { return; };
-    let mut buffer = buffers.get_mut(&lane.buffer).unwrap();
+    let Some(mut buffer) = buffers.get_mut(&lane.buffer) else { return; };
     buffer.clear();
     buffer.extend_from_slice(&bytes);
 }

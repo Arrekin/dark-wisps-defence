@@ -326,7 +326,7 @@ fn on_remove_is_operational_end_charge(
 /// hidden while `Idle`. Field layout mirrors `Instance` in
 /// `assets/shaders/towers/starwell/light.wesl`.
 #[derive(Component, ShaderType, TypePath, Clone, Default)]
-#[require(ZDepth::StarwellLight, DrawLevel::Airborne)]
+#[require(ZDepth::WorldLight, DrawLevel::Airborne)]
 pub(crate) struct StarwellLight {
     /// Tower center in world units.
     center: Vec2,

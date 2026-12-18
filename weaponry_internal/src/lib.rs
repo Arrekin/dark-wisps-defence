@@ -14,6 +14,7 @@ pub(crate) mod napalm_bomb;
 pub(crate) mod projectile_launch;
 pub(crate) mod ripple;
 pub(crate) mod rocket;
+pub(crate) mod skyflare;
 pub(crate) mod sunlance_beam;
 
 use bevy::prelude::*;
@@ -34,10 +35,10 @@ impl Plugin for WeaponryPlugin {
                 flame_stream_fire::FlameStreamFirePlugin,
                 inferno_dome::InfernoDomePlugin,
                 (laser_beam::LaserBeamPlugin, sunlance_beam::SunlanceBeamPlugin),
-                napalm::NapalmPlugin,
-                napalm_bomb::NapalmBombPlugin,
+                (napalm::NapalmPlugin, napalm_bomb::NapalmBombPlugin),
                 rocket::RocketPlugin,
                 ripple::RipplePlugin,
+                skyflare::SkyflarePlugin,
             ));
     }
 }

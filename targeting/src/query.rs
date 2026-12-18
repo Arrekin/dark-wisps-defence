@@ -1,4 +1,5 @@
 use bevy::{ecs::system::SystemParam, prelude::*};
+use nanorand::Rng;
 
 use game_core::prelude::{AltitudeLevel, CELL_SIZE, GridArea, GridPosition};
 use indexes::{obstacles::ObstacleGrid, reach::{Reach, ReachContour}, targets::{ReachedTarget, TargetGrid, TargetKind, TargetKinds}};
@@ -38,6 +39,16 @@ impl TargetQuery<'_, '_> {
     /// Returns the nearest target of `kinds` in `reach`.
     pub fn nearest_in_reach(&self, reach: &Reach, kinds: TargetKinds) -> Option<Candidate> {
         self.target_grid.nearest_in_reach(reach, kinds, |target| self.candidate(reach, target))
+    }
+
+    /// Returns a random target of `kinds` in `reach`, each with an equal chance.
+    pub fn random_in_reach(&self, reach: &Reach, kinds: TargetKinds) -> Option<Candidate> {
+        let mut rng = nanorand::tls_rng();
+        // Reservoir sampling: the n-th target replaces the pick with probability 1/n.
+        self.in_reach(reach, kinds).zip(1u32..)
+            .filter(|&(_, seen)| rng.generate_range(0..seen) == 0)
+            .last()
+            .map(|(candidate, _)| candidate)
     }
 
     /// Returns up to `count` targets of `kinds` in `reach`, nearest first.

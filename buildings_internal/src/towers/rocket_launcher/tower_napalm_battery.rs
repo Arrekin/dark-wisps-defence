@@ -31,10 +31,10 @@ use session::GameClock;
 use shards::prelude::*;
 use states::prelude::*;
 use targeting::prelude::TargetLock;
-use weaponry::{lob::{LobArc, LobPreviewShown, LobProfile}, prelude::*};
+use weaponry::{lob::{LobArc, LobPreviewFlight, LobPreviewShown, LobProfile}, prelude::*};
 use wisps::prelude::*;
 
-use crate::{common::*, towers::lob_preview::TowerLobArcSystems};
+use crate::{common::*, towers::lob_preview::TowerLobPreviewSystems};
 
 pub(crate) struct TowerNapalmBatteryPlugin;
 impl Plugin for TowerNapalmBatteryPlugin {
@@ -43,7 +43,7 @@ impl Plugin for TowerNapalmBatteryPlugin {
         app
             .add_systems(Update, (
                 shoot_targets.after(TowerAimSystems).run_if(in_state(GameState::Running)),
-                sync_lob_arc_with_salvo_or_predictive_aiming.in_set(TowerLobArcSystems),
+                sync_lob_preview_with_salvo_or_predictive_aiming.in_set(TowerLobPreviewSystems),
             ))
             .add_observer(BuilderTowerNapalmBattery::on_builder_add_spawn_tower_napalm_battery)
             .add_observer(on_tower_napalm_battery_place_request_do_so)
@@ -297,17 +297,17 @@ fn shoot_targets(
     }
 }
 
-/// Updates [`LobArc`] on previewed batteries to the soonest-launching queued bomb in the active
+/// Updates [`LobPreviewFlight`] on previewed batteries to the soonest-launching queued bomb in the active
 /// salvo, or to the target wisp's predicted next cell when no salvo is mid-launch.
 ///
-/// Removes [`LobArc`] when no bomb is queued and the battery has no lock.
-fn sync_lob_arc_with_salvo_or_predictive_aiming(
+/// Removes [`LobPreviewFlight`] when no bomb is queued and the battery has no lock.
+fn sync_lob_preview_with_salvo_or_predictive_aiming(
     mut commands: Commands,
     predictive_aim: PredictiveAim,
-    batteries: Query<(Entity, &Transform, &LobProfile, &TargetLock, Option<&FiredProjectiles>, Option<&LobArc>), (With<TowerNapalmBattery>, With<LobPreviewShown>)>,
+    batteries: Query<(Entity, &Transform, &LobProfile, &TargetLock, Option<&FiredProjectiles>, Option<&LobPreviewFlight>), (With<TowerNapalmBattery>, With<LobPreviewShown>)>,
     waiting_bombs: Query<(&LobArc, &ProjectileLaunchCounter)>,
 ) {
-    for (battery, transform, lob_profile, &lock, fired_projectiles, current_arc) in batteries.iter() {
+    for (battery, transform, lob_profile, &lock, fired_projectiles, current_flight) in batteries.iter() {
         let soonest_bomb_arc = fired_projectiles.into_iter().flat_map(FiredProjectiles::iter)
             .filter_map(|bomb| waiting_bombs.get(bomb).ok())
             .min_by(|(_, a), (_, b)| a.launch_at.total_cmp(&b.launch_at))
@@ -316,13 +316,14 @@ fn sync_lob_arc_with_salvo_or_predictive_aiming(
             Some(arc) => arc,
             None => {
                 let Some(wisp) = lock.entity() else {
-                    if current_arc.is_some() { commands.entity(battery).remove::<LobArc>(); }
+                    if current_flight.is_some() { commands.entity(battery).remove::<LobPreviewFlight>(); }
                     continue;
                 };
                 let Some(aim_coords) = predictive_aim.next_cell(wisp) else { continue; };
                 lob_profile.arc(transform.translation.xy(), aim_coords.world_center())
             }
         };
-        if current_arc != Some(&arc) { commands.entity(battery).insert(arc); }
+        let flight = LobPreviewFlight::from(arc);
+        if current_flight != Some(&flight) { commands.entity(battery).insert(flight); }
     }
 }

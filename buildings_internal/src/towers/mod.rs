@@ -25,6 +25,7 @@ impl Plugin for TowersPlugin {
                 (
                     rocket_launcher::tower_rocket_launcher::TowerRocketLauncherPlugin,
                     rocket_launcher::tower_napalm_battery::TowerNapalmBatteryPlugin,
+                    rocket_launcher::tower_skyflare::TowerSkyflarePlugin,
                 ),
                 (
                     emitter::tower_emitter::TowerEmitterPlugin,

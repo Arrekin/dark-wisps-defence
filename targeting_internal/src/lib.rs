@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use game_core::prelude::GridArea;
 use indexes::{reach::{Reach, ReachSyncSystems}, targets::TargetGrid};
 use states::prelude::GameState;
-use targeting::{AutoTarget, TargetLock, TargetQuery, Targetable, TargetingPaused, TargetingSystems};
+use targeting::{AutoTarget, TargetLock, TargetPick, TargetQuery, Targetable, TargetingPaused, TargetingSystems};
 
 pub struct TargetingPlugin;
 impl Plugin for TargetingPlugin {
@@ -39,7 +39,7 @@ fn on_discard_targetable_remove_from_target_grid(
 }
 
 /// Updates [`TargetLock`] for active [`AutoTarget`] seekers: keeps the current lock while valid,
-/// otherwise locks onto the nearest target in reach.
+/// otherwise locks onto the target in reach that the seeker's [`TargetPick`] selects.
 fn acquire_auto_targets(
     mut commands: Commands,
     target_query: TargetQuery,
@@ -49,13 +49,19 @@ fn acquire_auto_targets(
         if let TargetLock::Entity(target) = lock && target_query.is_target_in_reach(reach, target, auto_target.kinds) {
             continue;
         }
-        let new_lock = target_query.nearest_in_reach(reach, auto_target.kinds).map_or(TargetLock::None, |candidate| TargetLock::Entity(candidate.entity));
+        let picked = match auto_target.pick {
+            TargetPick::Nearest => target_query.nearest_in_reach(reach, auto_target.kinds),
+            TargetPick::Random => target_query.random_in_reach(reach, auto_target.kinds),
+        };
+        let new_lock = picked.map_or(TargetLock::None, |candidate| TargetLock::Entity(candidate.entity));
         commands.entity(seeker).insert_if_neq(new_lock);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use bevy::ecs::system::RunSystemOnce;
 
     use game_core::prelude::{AltitudeLevel, Bounds, CELL_SIZE, GridCoords, GridImprint};
@@ -117,7 +123,7 @@ mod tests {
     fn auto_target_keeps_sticky_lock_and_respects_pause() {
         let mut app = test_app();
         let tower_area = ground_cell(20, 15);
-        let seeker = spawn_seeker(&mut app, AutoTarget::WISPS, ReachShape::Cells, tower_area, 6.);
+        let seeker = spawn_seeker(&mut app, AutoTarget::NEAREST_WISP, ReachShape::Cells, tower_area, 6.);
 
         let far = spawn_target(app.world_mut(), TargetKind::Wisp, ground_cell(25, 15));
         app.update();
@@ -141,10 +147,29 @@ mod tests {
     }
 
     #[test]
+    fn random_pick_reaches_every_target_in_reach_and_keeps_its_lock() {
+        let mut app = test_app();
+        let seeker = spawn_seeker(&mut app, AutoTarget::RANDOM_WISP, ReachShape::Cells, ground_cell(20, 15), 6.);
+        let in_reach = [(21, 15), (25, 15), (20, 11)].map(|(x, y)| spawn_target(app.world_mut(), TargetKind::Wisp, ground_cell(x, y)));
+        spawn_target(app.world_mut(), TargetKind::Wisp, ground_cell(35, 15));
+
+        let mut picked = BTreeSet::new();
+        for _ in 0..200 {
+            app.update();
+            let target = lock(&app, seeker).entity().expect("a wisp is in reach");
+            app.update();
+            assert_eq!(lock(&app, seeker), TargetLock::Entity(target), "the lock holds until released");
+            picked.insert(target);
+            app.world_mut().entity_mut(seeker).insert(TargetLock::None);
+        }
+        assert_eq!(picked, BTreeSet::from(in_reach));
+    }
+
+    #[test]
     fn cell_range_outer_ring_accepts_multi_cell_building_whose_center_is_past_max() {
         let mut app = test_app();
         let tower_area = ground_cell(10, 10);
-        let seeker = spawn_seeker(&mut app, AutoTarget { kinds: TargetKinds::BUILDING }, ReachShape::Cells, tower_area, 3.);
+        let seeker = spawn_seeker(&mut app, AutoTarget { kinds: TargetKinds::BUILDING, pick: TargetPick::Nearest }, ReachShape::Cells, tower_area, 3.);
 
         // 3×3 building with left edge at x = 13 (distance 3, edge cell) and center at x = 14 (distance 4).
         let building_area = GridArea::new(GridCoords::new(13, 9).at(AltitudeLevel::OnGround), GridImprint::square(3));
@@ -157,7 +182,7 @@ mod tests {
     fn circle_range_checks_exact_position_on_edge_cells() {
         let mut app = test_app();
         let tower_area = ground_cell(20, 15);
-        let seeker = spawn_seeker(&mut app, AutoTarget::WISPS, ReachShape::Circle, tower_area, 4.);
+        let seeker = spawn_seeker(&mut app, AutoTarget::NEAREST_WISP, ReachShape::Circle, tower_area, 4.);
 
         // Cell (24, 15) is crossed by radius 4 (spans 3.5..4.5 cells from center).
         let outside_point = tower_area.world_center() + Vec2::new(4.25 * CELL_SIZE, 0.);
@@ -177,7 +202,7 @@ mod tests {
     fn circle_counts_a_building_with_any_cell_fully_inside() {
         let mut app = test_app();
         let tower_area = ground_cell(20, 15);
-        let seeker = spawn_seeker(&mut app, AutoTarget { kinds: TargetKinds::BUILDING }, ReachShape::Circle, tower_area, 3.9);
+        let seeker = spawn_seeker(&mut app, AutoTarget { kinds: TargetKinds::BUILDING, pick: TargetPick::Nearest }, ReachShape::Circle, tower_area, 3.9);
 
         // A 3×3 building with its center 4 cells away, and cells both on the rim and inside it.
         let building_area = GridArea::new(GridCoords::new(15, 14).at(AltitudeLevel::OnGround), GridImprint::square(3));

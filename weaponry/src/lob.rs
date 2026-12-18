@@ -1,7 +1,8 @@
 //! # Lob
 //!
 //! Parabolic projectile trajectories ([`LobArc`]), flight progression ([`Lob`], [`LobArcProgress`]),
-//! and trajectory preview state ([`LobPreview`], [`LobPreviewScope`], [`LobPreviewShown`]).
+//! and flight preview state ([`LobPreview`], [`LobPreviewFlight`], [`LobPreviewScope`],
+//! [`LobPreviewShown`]).
 //!
 //! Launchers construct [`LobArc`]s through a [`LobProfile`], which derives peak height from launch
 //! angle and horizontal distance (with a soft cap at `max_apex`) and flight duration from gravity.
@@ -79,16 +80,6 @@ impl LobArc {
         if launch <= 0. { return 1.; }
         distance.hypot(4. * self.apex * (1. - 2. * progress)) / launch
     }
-
-    /// Linearly interpolates all trajectory parameters between `self` (`t = 0.0`) and `other` (`t = 1.0`).
-    pub fn lerp(&self, other: &LobArc, t: f32) -> LobArc {
-        LobArc {
-            origin: self.origin.lerp(other.origin, t),
-            target: self.target.lerp(other.target, t),
-            duration: self.duration.lerp(other.duration, t),
-            apex: self.apex.lerp(other.apex, t),
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -123,11 +114,66 @@ pub struct Lob;
 #[derive(EntityEvent)]
 pub struct LobLanded(pub Entity);
 
-/// Opts an entity into trajectory preview rendering when covered by [`LobPreviewScope`].
+/// Opts an entity into flight preview rendering when covered by [`LobPreviewScope`].
 #[derive(Component, Default)]
 pub struct LobPreview;
 
-/// Controls which [`LobPreview`] entities display their trajectory preview.
+/// The flight a [`LobPreview`] entity wants drawn: its next shot. Absent while it has none.
+///
+/// Removed when the entity's [`LobPreviewShown`] is removed.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+#[component(immutable)]
+pub struct LobPreviewFlight {
+    pub origin: Vec2,
+    pub target: Vec2,
+    pub shape: LobPreviewShape,
+}
+impl LobPreviewFlight {
+    /// Unit ground-plane direction from `origin` toward `target`.
+    pub fn heading(&self) -> Vec2 {
+        (self.target - self.origin).normalize_or(Vec2::X)
+    }
+
+    /// Linearly interpolates between `self` (`t = 0.0`) and `other` (`t = 1.0`). Flights of
+    /// different shapes do not blend: the result has the shape of `other`.
+    pub fn lerp(&self, other: &LobPreviewFlight, t: f32) -> LobPreviewFlight {
+        let shape = match (self.shape, other.shape) {
+            (LobPreviewShape::Parabola { apex }, LobPreviewShape::Parabola { apex: other_apex }) => {
+                LobPreviewShape::Parabola { apex: apex.lerp(other_apex, t) }
+            }
+            (_, other_shape) => other_shape,
+        };
+        LobPreviewFlight { origin: self.origin.lerp(other.origin, t), target: self.target.lerp(other.target, t), shape }
+    }
+
+    /// Largest difference from `other` in origin, target or peak height, in world units.
+    pub fn gap(&self, other: &LobPreviewFlight) -> f32 {
+        let apex_gap = match (self.shape, other.shape) {
+            (LobPreviewShape::Parabola { apex }, LobPreviewShape::Parabola { apex: other_apex }) => (apex - other_apex).abs(),
+            _ => 0.,
+        };
+        self.origin.distance(other.origin).max(self.target.distance(other.target)).max(apex_gap)
+    }
+}
+impl From<LobArc> for LobPreviewFlight {
+    fn from(arc: LobArc) -> Self {
+        Self { origin: arc.origin, target: arc.target, shape: LobPreviewShape::Parabola { apex: arc.apex } }
+    }
+}
+
+/// How a previewed flight rises and falls between its origin and its target.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LobPreviewShape {
+    /// The flight of a [`LobArc`].
+    Parabola {
+        /// Peak height above ground, in world units.
+        apex: f32,
+    },
+    /// The flight of a [`Skyflare`](crate::skyflare::Skyflare)'s ball, ending in the air above the target.
+    Skyflare,
+}
+
+/// Controls which [`LobPreview`] entities display their flight preview.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LobPreviewScope {
     #[default]
@@ -148,12 +194,12 @@ impl LobPreviewScope {
 /// Added to [`LobPreview`] entities currently covered by [`LobPreviewScope`].
 #[derive(Component, Default)]
 pub struct LobPreviewShown {
-    /// Currently displayed trajectory. Snaps to [`LobArc`] when initialized from `None`, eases
-    /// toward subsequent [`LobArc`] changes, and resets to `None` when [`LobArc`] is removed.
-    pub arc: Option<LobArc>,
+    /// Currently displayed flight. Snaps to [`LobPreviewFlight`] when initialized from `None`, eases
+    /// toward its subsequent changes, and resets to `None` when it is removed.
+    pub flight: Option<LobPreviewFlight>,
 }
 
-/// Syncs [`LobPreviewShown`] with [`LobPreviewScope`] and eases displayed arcs toward [`LobArc`].
-/// Systems updating [`LobArc`] should run before this set.
+/// Syncs [`LobPreviewShown`] with [`LobPreviewScope`] and eases displayed flights toward
+/// [`LobPreviewFlight`]. Systems updating [`LobPreviewFlight`] should run before this set.
 #[derive(SystemSet, Debug, Hash, PartialEq, Eq, Clone)]
 pub struct LobPreviewSystems;

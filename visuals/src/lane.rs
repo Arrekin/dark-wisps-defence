@@ -23,6 +23,20 @@
 //! [`LaneVisual::READS_ALL_INSTANCES`] lets the shader compare those instances, for example to
 //! assign each pixel to one overlapping instance.
 //!
+//! ## Many quads per instance
+//!
+//! A `PAINT` kind made of many small moving pieces, such as sparks, can set
+//! [`LaneVisual::QUADS_PER_INSTANCE`]. Its look module then places each quad in the vertex stage:
+//!
+//! | Look function | What it does |
+//! |---|---|
+//! | `quad(quad_index, instance) -> LaneQuad` | places the quad in world space; a zero `LaneQuad` draws nothing |
+//! | `look(in, quad_index, instance) -> vec4` | colour of that quad, replacing the two-argument `look` |
+//!
+//! The fragment stage runs only where a quad lies, so its cost follows the pixels the pieces cover.
+//! The entity's transform does not move these quads. It only places the bounds used for visibility
+//! checks: [`LaneVisual::quad_size`], scaled by the transform, which must cover every quad.
+//!
 //! ## Layers
 //!
 //! An instance's `ZDepth` selects its band. Cut parts act on the scene drawn by lower bands.
@@ -107,6 +121,10 @@ pub trait LaneVisual: Component<Mutability = Mutable> + ShaderType + ShaderSize 
     /// with `PAINT`, whose buffer retains stale slots.
     const READS_ALL_INSTANCES: bool = false;
 
+    /// Number of quads a `PAINT` instance draws. Above 1, the look module places them; see
+    /// [Many quads per instance](self#many-quads-per-instance).
+    const QUADS_PER_INSTANCE: u32 = 1;
+
     /// Textures, uniforms and buffers shared by this kind's `PAINT` instances.
     /// Declare bindings in the look module, starting at group 2, binding 1; binding 0 holds instances.
     /// Update the material's `extension` through [`LaneMaterialHandle`].
@@ -119,6 +137,7 @@ pub trait LaneVisual: Component<Mutability = Mutable> + ShaderType + ShaderSize 
     }
 
     /// The mesh every `PAINT` instance draws: by default a rectangle of [`Self::quad_size`].
+    /// Unused when [`Self::QUADS_PER_INSTANCE`] is above 1.
     fn mesh() -> Mesh {
         Rectangle::from_size(Self::quad_size()).into()
     }

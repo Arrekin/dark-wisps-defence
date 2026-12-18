@@ -61,6 +61,7 @@ pub enum TowerType {
     Crucible,
     Laser,
     Sunlance,
+    Skyflare,
     Starwell,
     Lamp,
 }

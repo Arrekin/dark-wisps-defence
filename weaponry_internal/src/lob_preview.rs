@@ -1,7 +1,7 @@
 //! # Lob Preview
 //!
-//! Manages [`LobPreviewScope`] and [`LobPreviewShown`] lifecycle, and eases displayed preview arcs
-//! toward each entity's target [`LobArc`].
+//! Manages [`LobPreviewScope`] and [`LobPreviewShown`] lifecycle, and eases displayed flights toward
+//! each entity's [`LobPreviewFlight`].
 //!
 //! Focusing a [`LobPreview`] entity scopes the preview to that entity unless [`LobPreviewScope::Global`]
 //! is active. Pressing `Digit9` toggles [`LobPreviewScope::Global`], restoring the focused entity's
@@ -13,7 +13,7 @@
 use bevy::{input::common_conditions::input_just_released, prelude::*};
 
 use hud::prelude::FocusedMapObject;
-use weaponry::lob::{LobArc, LobPreview, LobPreviewScope, LobPreviewShown, LobPreviewSystems};
+use weaponry::lob::{LobPreview, LobPreviewFlight, LobPreviewScope, LobPreviewShown, LobPreviewSystems};
 
 pub(crate) struct LobPreviewPlugin;
 impl Plugin for LobPreviewPlugin {
@@ -22,20 +22,21 @@ impl Plugin for LobPreviewPlugin {
             .init_resource::<LobPreviewScope>()
             .add_systems(Update, (
                 apply_lob_preview_scope.run_if(resource_changed::<LobPreviewScope>),
-                ease_lob_preview_arcs.run_if(any_with_component::<LobPreviewShown>),
+                ease_lob_preview_flights.run_if(any_with_component::<LobPreviewShown>),
             ).chain().in_set(LobPreviewSystems))
             .add_systems(Update, toggle_global_lob_preview.run_if(input_just_released(KeyCode::Digit9)).before(LobPreviewSystems))
             .add_observer(on_insert_focused_map_object_scope_lob_preview)
             .add_observer(on_remove_focused_map_object_unscope_lob_preview)
             .add_observer(on_add_lob_preview_show_if_in_scope)
-            .add_observer(on_remove_lob_arc_clear_lob_preview);
+            .add_observer(on_remove_lob_preview_shown_remove_flight)
+            .add_observer(on_remove_lob_preview_flight_clear_shown);
     }
 }
 
 // Easing
-/// Exponential smoothing rate toward a new arc, in inverse seconds.
+/// Exponential smoothing rate toward a new flight, in inverse seconds.
 const SETTLE_RATE: f32 = 8.;
-/// World-unit gap below which a shown arc snaps onto its entity's `LobArc`.
+/// World-unit gap below which a shown flight snaps onto its entity's `LobPreviewFlight`.
 const SNAP_DISTANCE: f32 = 0.1;
 
 fn on_insert_focused_map_object_scope_lob_preview(
@@ -89,27 +90,35 @@ fn on_add_lob_preview_show_if_in_scope(
     commands.entity(trigger.entity).insert(LobPreviewShown::default());
 }
 
-fn on_remove_lob_arc_clear_lob_preview(
-    trigger: On<Remove<LobArc>>,
+/// Removes [`LobPreviewFlight`] when the preview is hidden, so re-showing it snaps to the new aim instead
+/// of easing from a stale one.
+fn on_remove_lob_preview_shown_remove_flight(
+    trigger: On<Remove<LobPreviewShown>>,
+    mut commands: Commands,
+) {
+    commands.entity(trigger.entity).try_remove::<LobPreviewFlight>();
+}
+
+fn on_remove_lob_preview_flight_clear_shown(
+    trigger: On<Remove<LobPreviewFlight>>,
     mut previews: Query<&mut LobPreviewShown>,
 ) {
     let Ok(mut shown) = previews.get_mut(trigger.entity) else { return; };
-    shown.arc = None;
+    shown.flight = None;
 }
 
-fn ease_lob_preview_arcs(
+fn ease_lob_preview_flights(
     time: Res<Time>,
-    mut previews: Query<(&LobArc, &mut LobPreviewShown)>,
+    mut previews: Query<(&LobPreviewFlight, &mut LobPreviewShown)>,
 ) {
     let settle = 1. - (-SETTLE_RATE * time.delta_secs()).exp();
-    for (arc, mut shown) in previews.iter_mut() {
-        match shown.arc {
-            None => shown.arc = Some(*arc),
-            Some(shown_arc) if shown_arc == *arc => {}
-            Some(shown_arc) => {
-                let eased = shown_arc.lerp(arc, settle);
-                let gap = eased.origin.distance(arc.origin).max(eased.target.distance(arc.target)).max((eased.apex - arc.apex).abs());
-                shown.arc = Some(if gap < SNAP_DISTANCE { *arc } else { eased });
+    for (flight, mut shown) in previews.iter_mut() {
+        match shown.flight {
+            None => shown.flight = Some(*flight),
+            Some(shown_flight) if shown_flight == *flight => {}
+            Some(shown_flight) => {
+                let eased = shown_flight.lerp(flight, settle);
+                shown.flight = Some(if eased.gap(flight) < SNAP_DISTANCE { *flight } else { eased });
             }
         }
     }

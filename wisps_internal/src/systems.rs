@@ -140,6 +140,8 @@ pub(crate) fn target_wisps(
             *wisp_state = WispState::MovingToTarget;
             grid_path.grid_version = obstacle_grid.version;
         } else {
+            // A stranded wisp stands still, so it has no path ahead of it.
+            grid_path.path.clear();
             *wisp_state = WispState::Stranded(obstacle_grid.version)
         }
     });

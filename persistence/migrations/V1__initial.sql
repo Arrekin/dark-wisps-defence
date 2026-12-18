@@ -249,6 +249,11 @@ CREATE TABLE IF NOT EXISTS tower_napalm_batteries (
     FOREIGN KEY(id) REFERENCES entities(id)
 );
 
+CREATE TABLE IF NOT EXISTS tower_skyflares (
+    id INTEGER PRIMARY KEY,
+    FOREIGN KEY(id) REFERENCES entities(id)
+);
+
 -- How far each shooting tower is into its reload, in seconds.
 CREATE TABLE IF NOT EXISTS tower_shooting_timers (
     entity_id INTEGER PRIMARY KEY,
@@ -365,6 +370,18 @@ CREATE TABLE IF NOT EXISTS fireballs (
 
 CREATE TABLE IF NOT EXISTS napalm_bombs (
     id INTEGER PRIMARY KEY,
+    FOREIGN KEY(id) REFERENCES entities(id)
+);
+
+-- `launched_at` is in absolute game-clock seconds, `dealt_until` in seconds after it.
+CREATE TABLE IF NOT EXISTS skyflares (
+    id INTEGER PRIMARY KEY,
+    origin_x REAL NOT NULL,
+    origin_y REAL NOT NULL,
+    target_x INTEGER NOT NULL,
+    target_y INTEGER NOT NULL,
+    launched_at REAL NOT NULL,
+    dealt_until REAL NOT NULL,
     FOREIGN KEY(id) REFERENCES entities(id)
 );
 

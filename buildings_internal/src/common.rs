@@ -1,6 +1,7 @@
 use bevy::{ecs::system::SystemParam, prelude::*};
 
 use almanach::prelude::Almanach;
+use alteration::modifiers::prelude::MovementSpeed;
 use buildings::prelude::Tower;
 use game_core::{math::angle_difference, prelude::*};
 use grids::{
@@ -221,17 +222,36 @@ pub(crate) struct TurretHold;
 #[derive(SystemParam)]
 pub(crate) struct PredictiveAim<'w, 's> {
     obstacle_grid: Res<'w, ObstacleGrid>,
-    wisps: Query<'w, 's, (&'static GridPath, &'static GridArea), With<Wisp>>,
+    wisps: Query<'w, 's, (&'static GridPath, &'static GridArea, &'static MovementSpeed), With<Wisp>>,
 }
 impl PredictiveAim<'_, '_> {
-    /// Returns the cell `wisp` is moving into, or its current cell if it has no path or its next
-    /// path step is a building cell (wisps stop adjacent to buildings to attack).
+    /// Returns the cell one step ahead of `wisp` on its path, stopping before the first building on it.
     pub(crate) fn next_cell(&self, wisp: Entity) -> Option<GridCoords> {
-        let (grid_path, area) = self.wisps.get(wisp).ok()?;
-        let next = grid_path.next_in_path().filter(|next| {
-            !self.obstacle_grid.get(next.coords).is_some_and(|cell| cell.at(next.level).is_building())
-        });
-        Some(next.unwrap_or(area.origin).coords)
+        let (grid_path, area, _) = self.wisps.get(wisp).ok()?;
+        Some(self.cells_ahead(grid_path, area, 1))
+    }
+
+    /// Returns the cell `wisp` is expected to be in after `seconds` of following its path at its
+    /// current [`MovementSpeed`], stopping before the first building on it.
+    pub(crate) fn cell_after(&self, wisp: Entity, seconds: f32) -> Option<GridCoords> {
+        let (grid_path, area, speed) = self.wisps.get(wisp).ok()?;
+        Some(self.cells_ahead(grid_path, area, (speed.get() * seconds / CELL_SIZE).round() as usize))
+    }
+
+    /// Returns the cell `count` steps along `grid_path` from the wisp's current cell, stopping before
+    /// the first building on it.
+    fn cells_ahead(&self, grid_path: &GridPath, area: &GridArea, count: usize) -> GridCoords {
+        let reached = grid_path.path.iter().copied()
+            // The path still lists the cell a wisp has entered until it reaches the cell's center.
+            .skip_while(|&step| step == area.origin)
+            .take_while(|&step| !self.is_building(step))
+            .take(count)
+            .last();
+        reached.unwrap_or(area.origin).coords
+    }
+
+    fn is_building(&self, position: GridPosition) -> bool {
+        self.obstacle_grid.get(position.coords).is_some_and(|cell| cell.at(position.level).is_building())
     }
 }
 
@@ -303,5 +323,47 @@ impl LoadTowerExtension for LoadContext<'_> {
         self.conn.prepare_cached("SELECT angle FROM tower_top_rotations WHERE entity_id = ?1")
             .and_then(|mut statement| statement.query_row([old_id], |row| row.get(0)))
             .map_err(LoadError::table_read("tower_top_rotations"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+
+    use super::*;
+
+    #[test]
+    fn aim_ahead_counts_cells_from_the_current_one_and_stops_before_buildings() {
+        let on_ground = |x, y| GridCoords::new(x, y).at(AltitudeLevel::OnGround);
+        let mut world = World::new();
+        let mut obstacle_grid = ObstacleGrid::new_with_size(Bounds::new(20, 20));
+        obstacle_grid.imprint_building(GridArea::cell(on_ground(6, 4)), world.spawn_empty().id(), BuildingType::EnergyRelay);
+        world.insert_resource(obstacle_grid);
+
+        let area = GridArea::cell(on_ground(2, 2));
+        let mut spawn_wisp = |path: &[GridPosition]| world.spawn((
+            Wisp,
+            area,
+            MovementSpeed::new(CELL_SIZE),
+            GridPath { path: path.iter().copied().collect(), ..default() },
+        )).id();
+        let walking = spawn_wisp(&[on_ground(3, 2), on_ground(4, 3), on_ground(5, 4), on_ground(6, 4)]);
+        let entering_its_cell = spawn_wisp(&[on_ground(2, 2), on_ground(3, 2), on_ground(4, 3)]);
+        let stranded = spawn_wisp(&[]);
+
+        world.run_system_once(move |predictive_aim: PredictiveAim| {
+            let cell_after = |wisp, seconds| predictive_aim.cell_after(wisp, seconds).expect("the wisp exists");
+            assert_eq!(cell_after(walking, 0.4), GridCoords::new(2, 2));
+            assert_eq!(cell_after(walking, 1.), GridCoords::new(3, 2));
+            assert_eq!(cell_after(walking, 2.), GridCoords::new(4, 3));
+            assert_eq!(cell_after(walking, 10.), GridCoords::new(5, 4), "the wisp stops next to the building");
+            assert_eq!(cell_after(entering_its_cell, 1.), GridCoords::new(3, 2));
+            assert_eq!(cell_after(stranded, 10.), GridCoords::new(2, 2));
+
+            let next_cell = |wisp| predictive_aim.next_cell(wisp).expect("the wisp exists");
+            assert_eq!(next_cell(walking), GridCoords::new(3, 2));
+            assert_eq!(next_cell(entering_its_cell), GridCoords::new(3, 2));
+            assert_eq!(next_cell(stranded), GridCoords::new(2, 2));
+        }).unwrap();
     }
 }

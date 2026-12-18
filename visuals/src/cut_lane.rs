@@ -163,7 +163,7 @@ fn cut_entry_shader_source<K: LaneVisual>() -> String {
 
     let mut source = format!(
         "import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
-import package::shaders::common::lane_quad::{{LaneQuad, lane_quad_vertex}};
+import package::shaders::common::lane_quad::{{LaneQuad, lane_quad_vertex, quad_corner}};
 import package::{look_module}::{{{imports}}};
 
 @group(1) @binding(0) var<storage, read> quads: array<LaneQuad>;
@@ -178,7 +178,7 @@ import package::{look_module}::{{{imports}}};
         "
 @vertex
 fn vertex(@builtin(vertex_index) vertex_index: u32, @builtin(instance_index) instance_index: u32) -> VertexOutput {
-    return lane_quad_vertex(quads[instance_index], vertex_index, instance_index);
+    return lane_quad_vertex(quads[instance_index], quad_corner(vertex_index), 0.0, instance_index);
 }
 ",
     );

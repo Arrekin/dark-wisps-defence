@@ -126,7 +126,7 @@ Baseline hook proposal:
 - **Fire → Napalm Battery** - Launches a swarm of tiny, lobbed projectiles that blanket target area with napalm(over-time burning ground)
 	- Hooks TBD.
 - **Water → Water Hose** - Shoots a lobbed stream of water at a far-away target; only the target area is hit. Deals basic water damage, infuses water essence and fills any **Crater** it hits. The stream slowly drags after a moving target during ejection, so fast wisps can outrun it. Leaves small **Mist** pockets along the lob, which sink onto whatever lies beneath. Hooks TBD.
-- **Light → Starshell** - Launches a flare that quickly reaches its destination above the target, then slowly falls to the ground. While falling it lights the area beneath it, dealing light damage and applying light essence. At the very end it flashes, and only the wisps caught in the flash get **Daze**. Hooks TBD.
+- **Light → Skyflare** - Lobs a ball of light high above a random wisp in range, where it ignites into a falling flare that rains sparks over a 7x7 area. Sparks deal light damage and apply light essence to the tops of all cells they reach, regardless of walls. As the flare comes down the rain closes in on the centre, to 5x5 and then 3x3, so the middle is hit the most. On reaching the ground it bursts over the whole 7x7, and only the wisps caught in that burst get **Daze**. Hooks TBD.
 
 
 ## Tower Emitter

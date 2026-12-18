@@ -125,6 +125,10 @@ needed only when the existing parts cannot express its composition.
 **Use a lane for repeated entity visuals.** Per-instance differences such as colour, seed,
 intensity, size or start time belong in instance data. Paint shares a mesh and material among
 instances of a kind while retaining each entity's transform, depth and Bevy visibility handling.
+One instance can draw many quads when it is made of small moving pieces, such as the sparks of a
+Skyflare. The look module places each quad in the vertex stage, so the pieces need no entities and
+no per-frame CPU work, and the fragment stage runs only where they lie. This suits pieces whose
+motion follows from the instance data and a clock.
 Effects such as an affliction can also be drawn inside their host's look by passing effect
 parameters into that instance.
 
