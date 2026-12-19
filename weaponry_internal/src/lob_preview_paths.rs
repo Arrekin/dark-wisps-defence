@@ -14,7 +14,7 @@
 //! - [`LobPreviewShadow`] shifts away from the sun in proportion to height above the surface, so
 //!   its quad expands along the leeward sun vector to cover the peak apex and maximum elevation drop.
 
-use bevy::{ecs::component::Mutable, prelude::*, reflect::TypePath, render::render_resource::ShaderType};
+use bevy::{ecs::component::Mutable, prelude::*, render::render_resource::ShaderType};
 
 use game_core::prelude::{DrawLevel, ZDepth};
 use visuals::{

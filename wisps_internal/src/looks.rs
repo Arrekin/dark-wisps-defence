@@ -3,7 +3,7 @@
 //! instances adjacent for batching, and stores the wisp's altitude index
 //! (`AltitudeLevel::three_layer_index_gpu`) so shaders can clip against closed sides at that level.
 
-use bevy::{ecs::component::Mutable, prelude::*, reflect::TypePath, render::render_resource::ShaderType};
+use bevy::{ecs::component::Mutable, prelude::*, render::render_resource::ShaderType};
 use nanorand::Rng;
 
 use alteration::effects::visual::{EffectVisualTarget, EffectVisuals};

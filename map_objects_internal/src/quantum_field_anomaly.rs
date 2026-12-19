@@ -8,7 +8,7 @@
 //! Each field stores the active drone scan spots within its bounds. The shader suppresses
 //! superposition around those spots.
 
-use bevy::{prelude::*, reflect::TypePath, render::render_resource::{BlendState, ShaderType}};
+use bevy::{prelude::*, render::render_resource::{BlendState, ShaderType}};
 
 use game_core::prelude::{DrawLevel, GridArea, ZDepth};
 use units::expedition_drone::{ExpeditionDrone, ScanSpot, ScanningBeam};

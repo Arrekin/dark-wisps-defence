@@ -50,7 +50,6 @@ use bevy::{
     asset::uuid::Uuid,
     ecs::component::Mutable,
     prelude::*,
-    reflect::TypePath,
     render::{
         RenderApp,
         extract_resource::ExtractResource,

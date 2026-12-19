@@ -57,7 +57,7 @@
 //!   up as seams, higher tops draw brighter, and its outer ring steps with the level.
 //! - **ScanningBeam**: Tapered cone from drone to spot (shader-based)
 
-use bevy::{prelude::*, reflect::TypePath, render::render_resource::ShaderType};
+use bevy::{prelude::*, render::render_resource::ShaderType};
 
 use buildings::prelude::ExplorationCenter;
 use game_core::{

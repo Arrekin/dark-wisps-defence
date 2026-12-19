@@ -5,7 +5,6 @@
 
 use bevy::{
     prelude::*,
-    reflect::TypePath,
     render::render_resource::AsBindGroup,
     shader::ShaderRef,
     sprite_render::{AlphaMode2d, Material2d, Material2dPlugin, MeshMaterial2d},

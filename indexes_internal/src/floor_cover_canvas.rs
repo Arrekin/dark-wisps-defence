@@ -5,7 +5,6 @@
 use bevy::{
     mesh::MeshVertexBufferLayoutRef,
     prelude::*,
-    reflect::TypePath,
     render::render_resource::{AsBindGroup, BlendState, RenderPipelineDescriptor, SpecializedMeshPipelineError},
     shader::ShaderRef,
     sprite_render::{AlphaMode2d, Material2d, Material2dKey, Material2dPipeline, Material2dPlugin},

@@ -12,7 +12,7 @@
 //! frame, update the shadow with [`DropShadow::cast`] and size/offset its quad with
 //! [`DropShadow::place`].
 
-use bevy::{prelude::*, reflect::TypePath, render::render_resource::ShaderType};
+use bevy::{prelude::*, render::render_resource::ShaderType};
 
 use game_core::prelude::{DrawLevel, ZDepth};
 

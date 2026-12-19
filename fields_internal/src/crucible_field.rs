@@ -8,7 +8,7 @@
 //! adjusting the outer rim for terrain height: stepping inward on walls and buildings and expanding
 //! over pits (`assets/shaders/visuals/terrain_rim.wesl`).
 
-use bevy::{prelude::*, reflect::TypePath, render::render_resource::{BlendState, ShaderType}};
+use bevy::{prelude::*, render::render_resource::{BlendState, ShaderType}};
 
 use fields::{
     field::FieldGeneratedBy,

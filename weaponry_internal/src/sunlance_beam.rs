@@ -19,7 +19,7 @@
 //! lit lane length from the generator's [`Reach`] so mid-burst terrain changes resize the beam
 //! immediately; after firing ends, it holds its final span during fade-out.
 
-use bevy::{prelude::*, reflect::TypePath, render::render_resource::{BlendState, ShaderType}};
+use bevy::{prelude::*, render::render_resource::{BlendState, ShaderType}};
 
 use alteration::modifiers::prelude::AttackDamage;
 use game_core::prelude::{CELL_SIZE, DamageMessage, DrawLevel, EdgeSide, GridArea, Property, ZDepth};

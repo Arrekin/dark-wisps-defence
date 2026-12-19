@@ -12,7 +12,7 @@
 //! Wisps entering from outside all fields start impact ripples; crossing between fields does
 //! not. [`ForceFieldImpacts`] stores the recent hits for each dome.
 
-use bevy::{prelude::*, reflect::TypePath, render::render_resource::{BlendState, ShaderType}};
+use bevy::{prelude::*, render::render_resource::{BlendState, ShaderType}};
 
 use fields::{
     field::{FieldEntered, FieldGeneratedBy},

@@ -18,7 +18,6 @@
 
 use bevy::{
     prelude::*,
-    reflect::TypePath,
     render::render_resource::{BlendState, ShaderType},
 };
 

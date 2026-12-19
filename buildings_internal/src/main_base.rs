@@ -1,9 +1,11 @@
 use bevy::{
     ecs::system::SystemParam,
     prelude::*,
+    render::render_resource::{AsBindGroup, BlendState, ShaderType},
+    sprite_render::MaterialExtension2d,
 };
 
-use almanach::{BuildingInfo, prelude::*};
+use almanach::{AlmanachRegistrations, BuildingInfo, prelude::*};
 use alteration::{
     effects::prelude::*,
     modifiers::prelude::*,
@@ -25,6 +27,10 @@ use overlays::energy_supply::{EnergySupplyOverlayConfig, EnergySupplyOverlaySeco
 use persistence::{creating_new_map, prelude::*};
 use states::prelude::*;
 use viewport::MainCamera;
+use visuals::{
+    lane::{LaneMaterial, LaneMaterialHandle, LanePlugin, LaneVisual},
+    shader::seed_from_entity,
+};
 
 use crate::common::*;
 
@@ -33,6 +39,8 @@ impl Plugin for MainBasePlugin {
     fn build(&self, app: &mut App) {
         let almanach_info = BuilderMainBase::almanach_info(app.world().resource::<AssetServer>());
         app
+            .add_plugins(LanePlugin::<MainBaseLook>::default())
+            .add_systems(PostStartup, set_main_base_look_textures)
             .add_systems(Update, MainBasePlacementRules::update_feedback.in_set(PlacementFeedbackSystems))
             .add_observer(BuilderMainBase::on_builder_add_spawn_main_base)
             .add_observer(MainBasePlacementRules::on_place_request_do_so)
@@ -45,7 +53,9 @@ impl Plugin for MainBasePlugin {
     }
 }
 
-/// Spawn one `BuilderMainBase` at map center on a new map.
+const MAIN_BASE_GRID_IMPRINT: GridImprint = GridImprint::square(6);
+
+/// Spawns one `BuilderMainBase` at map center on a new map.
 fn seed_main_base(mut commands: Commands, almanach: Res<Almanach>, map_info: Res<MapInfo>) {
     let center = GridCoords::new(map_info.grid_bounds.width / 2, map_info.grid_bounds.height / 2);
     let imprint = almanach.get_building_info(BuildingType::MainBase).grid_imprint;
@@ -56,11 +66,11 @@ fn seed_main_base(mut commands: Commands, almanach: Res<Almanach>, map_info: Res
 /// falling back to map center when there is no main base.
 fn center_camera_on_main_base(
     map_info: Res<MapInfo>,
-    main_base: Option<Single<&GlobalTransform, With<MainBase>>>,
+    main_base: Option<Single<&GridArea, With<MainBase>>>,
     camera: Single<&mut Transform, With<MainCamera>>,
 ) {
     let center = match main_base {
-        Some(base) => base.into_inner().translation().truncate(),
+        Some(area) => area.world_center(),
         None => map_info.world_size() / 2.0,
     };
     let translation = &mut camera.into_inner().translation;
@@ -79,7 +89,7 @@ impl BuilderMainBase {
             description: "Home. Generates energy for the surrounding area.".to_string(),
             sprite: asset_server.load("buildings/main_base.png"),
             top_sprite: None,
-            grid_imprint: GridImprint::square(6),
+            grid_imprint: MAIN_BASE_GRID_IMPRINT,
             attack_range: None,
             cost: vec![],
             baseline: ModifierContributions::from([
@@ -113,7 +123,7 @@ impl BuilderMainBase {
             .remove::<BuilderMainBase>()
             .insert_some(builder.integrity_points)
             .insert((
-                building_info.world_sprite(),
+                MainBaseLook { seed: seed_from_entity(entity) },
                 MainBase,
                 GridArea::new(builder.grid_position, building_info.grid_imprint),
                 EmitterEnergy(FloodEmissionsDetails {
@@ -131,6 +141,57 @@ impl BuilderMainBase {
             .observe(on_technical_state_changed_recompute_operational);
         commands.trigger(TechnicalStateChanged { entity, kind: TechnicalChange::JustSpawned });
     }
+}
+
+// ── Look ───────────────────────────────────────────────────────────────────────────────
+
+/// How the Main Base is drawn: its sprite lit by its reflector lamps, plus what glows by itself.
+/// The lamps and the cyan core animate on the shader clock.
+///
+/// Field layout mirrors `Instance` in `assets/shaders/buildings/main_base/look.wesl`.
+#[derive(Component, ShaderType, TypePath, Clone, Default)]
+pub(crate) struct MainBaseLook {
+    seed: f32,
+}
+impl LaneVisual for MainBaseLook {
+    const LABEL: &'static str = "main_base_look";
+    const LOOK: &'static str = "shaders::buildings::main_base::look";
+    type Material = MainBaseLookMaterial;
+
+    fn quad_size() -> Vec2 {
+        MAIN_BASE_GRID_IMPRINT.world_size()
+    }
+
+    /// The look returns colour premultiplied by the sprite's alpha.
+    fn blend() -> BlendState {
+        BlendState::PREMULTIPLIED_ALPHA_BLENDING
+    }
+}
+
+/// Supplies the base sprite as the lit surface, and the emissive map of what glows by itself.
+#[derive(Asset, AsBindGroup, TypePath, Clone, Default)]
+pub(crate) struct MainBaseLookMaterial {
+    #[texture(1)]
+    #[sampler(2)]
+    sprite: Option<Handle<Image>>,
+    #[texture(3)]
+    #[sampler(4)]
+    emissive: Option<Handle<Image>>,
+}
+impl MaterialExtension2d for MainBaseLookMaterial {}
+
+/// Populates the shared look material with the Main Base sprite from the almanach and its
+/// emissive map.
+fn set_main_base_look_textures(
+    asset_server: Res<AssetServer>,
+    registrations: Res<AlmanachRegistrations>,
+    look_material: Res<LaneMaterialHandle<MainBaseLook>>,
+    mut materials: ResMut<Assets<LaneMaterial<MainBaseLook>>>,
+) {
+    let building_info = &registrations.buildings[&BuildingType::MainBase];
+    let extension = &mut materials.get_mut(&look_material.0).unwrap().extension;
+    extension.sprite = Some(building_info.sprite.clone());
+    extension.emissive = Some(asset_server.load("buildings/main_base_emissive.png"));
 }
 
 /// Validates and relocates the existing [`MainBase`].

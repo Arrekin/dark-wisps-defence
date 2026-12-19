@@ -1,7 +1,6 @@
 use bevy::{
     input::common_conditions::input_just_released,
     prelude::*,
-    reflect::TypePath,
     render::render_resource::{AsBindGroup, ShaderType},
     shader::ShaderRef,
     sprite_render::{AlphaMode2d, Material2d, Material2dPlugin, MeshMaterial2d},

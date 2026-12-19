@@ -8,7 +8,6 @@
 
 use bevy::{
     prelude::*,
-    reflect::TypePath,
     render::render_resource::{AsBindGroup, BlendState, ShaderType},
     sprite_render::MaterialExtension2d,
 };

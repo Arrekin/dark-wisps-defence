@@ -5,7 +5,7 @@
 //!
 //! Game logic: radial propagation, wisp hit detection, save/load.
 
-use bevy::{prelude::*, reflect::TypePath, render::render_resource::ShaderType};
+use bevy::{prelude::*, render::render_resource::ShaderType};
 
 use alteration::{
     effects::{

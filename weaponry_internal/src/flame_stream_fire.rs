@@ -11,7 +11,7 @@
 //!
 //! `Flame`, the impact fire, and `PilotFlame` are spawned as children of `FlameStream`.
 
-use bevy::{prelude::*, reflect::TypePath, render::render_resource::{BlendState, ShaderType}};
+use bevy::{prelude::*, render::render_resource::{BlendState, ShaderType}};
 
 use game_core::prelude::{CELL_SIZE, DrawLevel, GridPosition, MapBound, ZDepth};
 use session::{GameClock, TimeBound};

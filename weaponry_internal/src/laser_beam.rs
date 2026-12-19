@@ -14,7 +14,7 @@
 //! the muzzle to the target. While off, it keeps its last length and follows the turret, so the
 //! cooling barrel glow stays on the muzzle.
 
-use bevy::{prelude::*, reflect::TypePath, render::render_resource::{BlendState, ShaderType}};
+use bevy::{prelude::*, render::render_resource::{BlendState, ShaderType}};
 
 use alteration::modifiers::prelude::AttackDamage;
 use game_core::prelude::{DamageMessage, DrawLevel, Property, ZDepth};

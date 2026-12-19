@@ -12,7 +12,7 @@
 //! Each part derives its age from the game clock without per-frame instance updates.
 //! The dome despawns when its longest effect, the distortion, expires. These visuals are not saved.
 
-use bevy::{prelude::*, reflect::TypePath, render::render_resource::{BlendState, ShaderType}};
+use bevy::{prelude::*, render::render_resource::{BlendState, ShaderType}};
 
 use game_core::prelude::{DrawLevel, ZDepth};
 use session::{GameClock, TimeBound};

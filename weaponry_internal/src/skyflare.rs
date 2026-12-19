@@ -9,7 +9,7 @@
 //! The look is two child visuals, [`SkyflareLight`] and [`SkyflareSparks`]. Both animate in their
 //! shaders from the launch time, so their data stays as set at spawn.
 
-use bevy::{prelude::*, reflect::TypePath, render::render_resource::{BlendState, ShaderType}};
+use bevy::{prelude::*, render::render_resource::{BlendState, ShaderType}};
 
 use game_core::prelude::{AltitudeLevel, CELL_SIZE, DamageMessage, DrawLevel, GridArea, GridCoords, GridImprint, ZDepth};
 use indexes::{prelude::ObstacleGrid, targets::{TargetGrid, TargetKinds}};

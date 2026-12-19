@@ -18,7 +18,6 @@ use bevy::{
     camera::visibility::VisibilitySystems,
     mesh::{Indices, MeshTag, MeshVertexBufferLayoutRef, PrimitiveTopology},
     prelude::*,
-    reflect::TypePath,
     render::{
         render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError, encase::StorageBuffer},
         storage::ShaderBuffer,

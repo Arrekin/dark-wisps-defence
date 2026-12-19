@@ -5,7 +5,6 @@
 
 use bevy::{
     prelude::*,
-    reflect::TypePath,
     render::render_resource::AsBindGroup,
     shader::ShaderRef,
     ui_render::ui_material::UiMaterial,
